@@ -163,6 +163,21 @@ final class StreamSession {
 	/// Each connection has its own decoder, so one still stopping in the background never feeds
 	/// the connection that replaced it.
 	private final class Connection {
+        private let diagnosticLock = NSLock()
+        private var diagnosticMessage: String?
+
+        func setDiagnostic(_ message: String) {
+            diagnosticLock.lock()
+            defer { diagnosticLock.unlock() }
+            diagnosticMessage = message
+        }
+
+        func getDiagnostic() -> String? {
+            diagnosticLock.lock()
+            defer { diagnosticLock.unlock() }
+            return diagnosticMessage
+        }
+
 		let session: StreamSession
 		let id: Int
 		let decoder: VideoDecoder
@@ -310,9 +325,17 @@ final class StreamSession {
 				connection.session.input.feedback.padInfo(type, a, b, c)
 			}
 		}
-		callbacks.on_log = { _, level, message in
+		callbacks.on_log = { user, level, message in
 			guard let message else { return }
 			let text = String(cString: message)
+
+            if text.contains("PSN failed at"), let user {
+                let connection = Unmanaged<Connection>
+                    .fromOpaque(user)
+                    .takeUnretainedValue()
+                connection.setDiagnostic(text)
+            }
+
 			if level & 1 != 0 { chiakiLog.error("\(text, privacy: .public)") } else { chiakiLog.info("\(text, privacy: .public)") }
 		}
 
@@ -438,9 +461,10 @@ final class StreamSession {
         ref: Unmanaged<Connection>
     ) {
 		guard let created else {
+			let diagnostic = ref.takeUnretainedValue().getDiagnostic()
 			ref.release()
 			connectionRef = nil
-			state = .ended(error: "Couldn't create the Remote Play session.")
+			state = .ended(error: diagnostic ?? "Couldn't create the Remote Play session.")
 			return
 		}
 		handle = created

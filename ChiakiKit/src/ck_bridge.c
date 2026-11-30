@@ -756,15 +756,22 @@ static CKSession *ck_session_create_internal(
         chiaki_holepunch_session_force_port_guessing(
             hp, force_port_guessing);
 
+        const char *stage = "UPnP discovery";
         ChiakiErrorCode err =
             chiaki_holepunch_upnp_discover(hp);
 
         if(err == CHIAKI_ERR_SUCCESS)
+            stage = "PSN session creation";
+        if(err == CHIAKI_ERR_SUCCESS)
             err = chiaki_holepunch_session_create(hp);
 
         if(err == CHIAKI_ERR_SUCCESS)
+            stage = "Connection offer";
+        if(err == CHIAKI_ERR_SUCCESS)
             err = holepunch_session_create_offer(hp);
 
+        if(err == CHIAKI_ERR_SUCCESS)
+            stage = "PSN session start";
         if(err == CHIAKI_ERR_SUCCESS)
             err = chiaki_holepunch_session_start(
                 hp,
@@ -774,14 +781,16 @@ static CKSession *ck_session_create_internal(
                     : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
 
         if(err == CHIAKI_ERR_SUCCESS)
+            stage = "CTRL holepunch";
+        if(err == CHIAKI_ERR_SUCCESS)
             err = chiaki_holepunch_session_punch_hole(
                 hp, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
 
         if(err != CHIAKI_ERR_SUCCESS)
         {
             CHIAKI_LOGE(&s->log,
-                "PSN negotiation failed: %s",
-                chiaki_error_string(err));
+                "PSN failed at %s: %s",
+                stage, chiaki_error_string(err));
 
             chiaki_holepunch_session_fini(hp);
             goto create_failed;
