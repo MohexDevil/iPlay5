@@ -14,6 +14,7 @@
 #include <chiaki/orientation.h>
 #include <chiaki/regist.h>
 #include <chiaki/session.h>
+#include <chiaki/remote/holepunch.h>
 #include <chiaki/thread.h>
 
 #include <arpa/inet.h>
@@ -616,6 +617,73 @@ static void haptics_cb(uint8_t *buf, size_t buf_size, void *user)
 	s->cb.on_haptics(s->cb.user, (const int16_t *)buf, buf_size / 4);
 }
 
+
+
+// ------------------------------------------------------------ PSN discovery
+
+bool ck_psn_available(void)
+{
+#ifdef IPLAY5_PSN_ENABLED
+    return true;
+#else
+    return false;
+#endif
+}
+
+int ck_psn_list_devices(
+    const char *token,
+    bool ps5,
+    CKPSNDeviceCallback callback,
+    void *user)
+{
+#ifdef IPLAY5_PSN_ENABLED
+    if(!token || !token[0] || !callback)
+        return CHIAKI_ERR_INVALID_DATA;
+
+    ChiakiHolepunchDeviceInfo *devices = NULL;
+    size_t count = 0;
+
+    ChiakiErrorCode err = chiaki_holepunch_list_devices(
+        token,
+        ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5
+            : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4,
+        &devices,
+        &count,
+        &g_log);
+
+    if(err == CHIAKI_ERR_SUCCESS)
+    {
+        for(size_t i = 0; i < count; i++)
+        {
+            char uid[65];
+            char name[33];
+
+            memcpy(name, devices[i].device_name, 32);
+            name[32] = 0;
+
+            for(size_t j = 0; j < 32; j++)
+                snprintf(uid + j * 2, 3, "%02x",
+                    (unsigned int)devices[i].device_uid[j]);
+
+            uid[64] = 0;
+
+            callback(user, name, uid, ps5,
+                devices[i].remoteplay_enabled);
+        }
+    }
+
+    if(devices)
+        chiaki_holepunch_free_device_list(&devices);
+
+    return (int)err;
+#else
+    (void)token;
+    (void)ps5;
+    (void)callback;
+    (void)user;
+    return CHIAKI_ERR_UNKNOWN;
+#endif
+}
 
 CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallbacks *callbacks)
 {

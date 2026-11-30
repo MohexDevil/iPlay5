@@ -202,3 +202,7 @@ if(IPLAY5_PSN_TRANSPORT)
     endif()
     target_link_libraries(chiaki PUBLIC CURL::libcurl_static event_core json-c ${PSN_UPNP_TARGET})
 endif()
+
+if(IPLAY5_PSN_TRANSPORT)
+    target_compile_definitions(chiaki PRIVATE IPLAY5_PSN_ENABLED=1)
+endif()

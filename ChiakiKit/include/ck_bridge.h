@@ -183,6 +183,23 @@ extern "C"
         bool network_smoothing;
     } CKSessionConfig;
 
+
+    // PSN Remote Play
+    typedef void (*CKPSNDeviceCallback)(
+        void *user,
+        const char *name,
+        const char *uid,
+        bool ps5,
+        bool remoteplay_enabled);
+
+    bool ck_psn_available(void);
+
+    int ck_psn_list_devices(
+        const char *token,
+        bool ps5,
+        CKPSNDeviceCallback callback,
+        void *user);
+
     typedef struct CKSession CKSession;
 
     CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallbacks *callbacks);
