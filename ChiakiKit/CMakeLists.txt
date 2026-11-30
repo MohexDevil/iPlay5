@@ -192,7 +192,7 @@ target_link_libraries(chiaki PUBLIC mbedtls mbedx509 mbedcrypto opus nanopb jera
 add_custom_target(chiakikit_all ALL DEPENDS chiaki mbedtls mbedx509 mbedcrypto opus nanopb jerasure gf_complete)
 
 if(IPLAY5_PSN_TRANSPORT)
-    target_include_directories(chiaki PRIVATE "${CMAKE_BINARY_DIR}/psn-include")
+    target_include_directories(chiaki BEFORE PRIVATE "${TP}/curl/include" "${CMAKE_BINARY_DIR}/psn-include")
     if(TARGET libminiupnpc-static)
         set(PSN_UPNP_TARGET libminiupnpc-static)
     elseif(TARGET miniupnpc-static)
