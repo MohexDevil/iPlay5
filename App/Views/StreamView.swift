@@ -864,16 +864,14 @@ struct StreamView: View {
 					} label: { gamepadLabel("Reconnect", gamepad.confirmSymbol) }
 						.buttonStyle(.borderedProminent)
 				}
-				if let report = session.connectionLogText {
-					Button {
-						UIPasteboard.general.setItems([["public.utf8-plain-text": report]], options: [.localOnly: true])
-						copiedConnectionLogs = true
-					} label: {
-						Label(copiedConnectionLogs ? "Connection Logs Copied" : "Copy Connection Logs",
-							  systemImage: copiedConnectionLogs ? "checkmark" : "doc.on.doc")
-					}
-					.buttonStyle(.bordered)
+				Button {
+					UIPasteboard.general.setItems([["public.utf8-plain-text": session.connectionLogText]], options: [.localOnly: true])
+					copiedConnectionLogs = true
+				} label: {
+					Label(copiedConnectionLogs ? "Connection Logs Copied" : "Copy Connection Logs",
+						  systemImage: copiedConnectionLogs ? "checkmark" : "doc.on.doc")
 				}
+				.buttonStyle(.bordered)
 			}
 			.padding(24)
 			.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))

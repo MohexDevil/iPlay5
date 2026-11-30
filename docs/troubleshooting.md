@@ -6,6 +6,8 @@ Right after the problem happens, without closing the app, open **Settings › Sh
 
 On the disconnect screen, **Copy Connection Logs** copies the latest attempt with the build, commit and elapsed time. For PSN connections, it includes the registration, Session Request, CTRL and DATA results without including addresses, console identifiers or credentials. Paste it into your bug report if the connection fails.
 
+If the log ends at **CTRL holepunch**, check the UDP candidate summary. It shows how many candidate paths the console advertised and whether any datagrams arrived. If the log reaches **Session request HTTP**, the control tunnel opened. The HTTP status and application reason on that line describe the console’s response.
+
 The report is plain text, so you can check it before sending. It has the app version, your phone model, screen details, connected controllers, settings and the app's logs since it was opened. IP and MAC addresses, keys, account IDs, console names and remote addresses are removed.
 
 ## Controller problems

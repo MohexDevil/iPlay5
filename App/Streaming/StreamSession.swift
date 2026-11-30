@@ -111,8 +111,8 @@ final class StreamSession {
 	@ObservationIgnored private var decoder: VideoDecoder?
 	@ObservationIgnored private var handle: OpaquePointer?
 	@ObservationIgnored private var psnConnectTask: Task<Void, Never>?
-	@ObservationIgnored private var connectionTrace: ConnectionTrace?
-	var connectionLogText: String? { connectionTrace?.report() }
+	@ObservationIgnored private var connectionTrace: ConnectionTrace
+	var connectionLogText: String { connectionTrace.report() }
 	@ObservationIgnored private var connectionRef: Unmanaged<Connection>?
 	/// Bumped on every teardown, so late events from an old connection are ignored
 	@ObservationIgnored private var connectionID = 0
@@ -201,6 +201,7 @@ final class StreamSession {
 	init(console: Console, settings: StreamSettings) {
 		self.console = console
 		self.settings = settings
+		self.connectionTrace = ConnectionTrace(isPSN: console.psnDeviceUID != nil)
 		self.renderer = MetalRenderer()
 		backgrounded = UIApplication.shared.applicationState == .background
 		let center = NotificationCenter.default
@@ -234,7 +235,15 @@ final class StreamSession {
 			startAfterShutdown = true
 			return
 		}
+		if let latest = latestConsole?(), latest.id == console.id {
+			if latest.host != console.host { log.notice("Console address changed since the stream screen opened, using the new one") }
+			console = latest
+		}
+		let trace = ConnectionTrace(isPSN: console.psnDeviceUID != nil)
+		trace.add("Connecting")
+		connectionTrace = trace
 		guard let renderer else {
+			trace.add("Metal is unavailable", failed: true)
 			state = .ended(error: "Metal isn't available on this device.")
 			return
 		}
@@ -251,10 +260,6 @@ final class StreamSession {
 		qualityLossSum = 0
 		qualityPeak = 0
 		qualityLostAtStart = 0
-		if let latest = latestConsole?(), latest.id == console.id {
-			if latest.host != console.host { log.notice("Console address changed since the stream screen opened, using the new one") }
-			console = latest
-		}
 
 		let codec = settings.effectiveCodec
 		let decoder = VideoDecoder(hevc: codec == .h265, tenBit: settings.hdr)
@@ -286,9 +291,6 @@ final class StreamSession {
 		withUnsafeMutableBytes(of: &config.regist_key) { _ = console.registKey.prefix(16).copyBytes(to: $0) }
 		withUnsafeMutableBytes(of: &config.rp_key) { _ = console.rpKey.prefix(16).copyBytes(to: $0) }
 
-		let trace = ConnectionTrace(isPSN: console.psnDeviceUID != nil)
-		trace.add("Connecting")
-		connectionTrace = trace
 		let connection = Connection(session: self, id: connectionID, decoder: decoder, trace: trace)
 		let ref = Unmanaged.passRetained(connection)
 		connectionRef = ref
@@ -971,12 +973,12 @@ final class StreamSession {
 		guard connection == connectionID else { return }
 		switch type {
 		case CK_EVENT_CONNECTED:
-			connectionTrace?.add("Stream connected")
+			connectionTrace.add("Stream connected")
 			reconnectAttempt = 0
 			state = .streaming
 			applyMicState()
 		case CK_EVENT_LOGIN_PIN_REQUEST:
-			connectionTrace?.add("Console requests login PIN")
+			connectionTrace.add("Console requests login PIN")
 			state = .needsPIN(incorrect: code != 0)
 		case CK_EVENT_KEYBOARD_OPEN:
 			keyboardText = message ?? ""
@@ -985,10 +987,10 @@ final class StreamSession {
 		case CK_EVENT_QUIT:
 			// CHIAKI_QUIT_REASON_STOPPED (1) and ..._REMOTE_SHUTDOWN (12) are normal exits
 			let wasError = code != 1 && code != 12
-			if connectionTrace?.isPSN == true, let message {
-				connectionTrace?.add("Disconnect [\(code)] \(message)", failed: wasError)
+			if connectionTrace.isPSN, let message {
+				connectionTrace.add("Disconnect [\(code)] \(message)", failed: wasError)
 			} else {
-				connectionTrace?.add("Disconnect reason \(code)", failed: wasError)
+				connectionTrace.add("Disconnect reason \(code)", failed: wasError)
 			}
 			// Only retry a connection that was working (or a retry that just failed)
 			let wasPlaying: Bool
