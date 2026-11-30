@@ -35,4 +35,10 @@ CORE=("-I$TEMP/include" "-I$TEMP/src" "$ROOT/ChiakiKit/tests/psn_protocol.c" "$T
 "$TEMP/openssl-tests" > "$TEMP/openssl-results"
 "$TEMP/mbedtls-tests" > "$TEMP/mbedtls-results"
 cmp "$TEMP/openssl-results" "$TEMP/mbedtls-results"
-echo "PS4/PS5 registration IVs, PSN ciphertext parity and registration key lengths passed"
+echo "PS4/PS5 registration IVs, PSN ciphertext parity and registration key encoding passed"
+
+"${CC:-cc}" -std=gnu11 -O2 -fstack-protector-all -pthread \
+	-I"$TEMP/include" -I"$TEMP/src" -I"$ROOT/ChiakiKit/shim" \
+	"$ROOT/ChiakiKit/tests/psn_stun.c" "$TEMP/src/log.c" "$TEMP/src/random.c" \
+	"${OPENSSL_FLAGS[@]}" -lcrypto -o "$TEMP/stun-tests"
+"$TEMP/stun-tests"
