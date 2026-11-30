@@ -685,15 +685,29 @@ int ck_psn_list_devices(
 #endif
 }
 
-CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallbacks *callbacks)
+static CKSession *ck_session_create_internal(
+    const CKSessionConfig *config,
+    const CKSessionCallbacks *callbacks,
+    const char *access_token,
+    const uint8_t *console_uid,
+    const uint8_t *account_id,
+    bool force_port_guessing)
 {
-	if(!config || !config->host || !callbacks)
+	if(!config || !callbacks || (!access_token && !config->host))
+        return NULL;
+
+    if(access_token && (!access_token[0] || !console_uid || !account_id))
 		return NULL;
 	CKSession *s = calloc(1, sizeof(CKSession));
 	if(!s)
 		return NULL;
 	s->cb = *callbacks;
-	s->host = strdup(config->host);
+	s->host = strdup(config->host ? config->host : "");
+    if(!s->host)
+    {
+        free(s);
+        return NULL;
+    }
 	s->audio_channels = 2;
 	pthread_mutex_init(&s->state_mutex, NULL);
 	pthread_mutex_init(&s->audio_mutex, NULL);
@@ -729,12 +743,66 @@ CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallb
 	info.enable_takion_v20 = config->enable_takion_v20;
 	info.network_smoothing = config->network_smoothing;
 
-	if(chiaki_session_init(&s->session, &info, &s->log) != CHIAKI_ERR_SUCCESS)
-	{
-		free(s->host);
-		free(s);
-		return NULL;
-	}
+
+    if(access_token)
+    {
+#ifdef IPLAY5_PSN_ENABLED
+        ChiakiHolepunchSession hp =
+            chiaki_holepunch_session_init(access_token, &s->log);
+
+        if(!hp)
+            goto create_failed;
+
+        chiaki_holepunch_session_force_port_guessing(
+            hp, force_port_guessing);
+
+        ChiakiErrorCode err =
+            chiaki_holepunch_upnp_discover(hp);
+
+        if(err == CHIAKI_ERR_SUCCESS)
+            err = chiaki_holepunch_session_create(hp);
+
+        if(err == CHIAKI_ERR_SUCCESS)
+            err = holepunch_session_create_offer(hp);
+
+        if(err == CHIAKI_ERR_SUCCESS)
+            err = chiaki_holepunch_session_start(
+                hp,
+                console_uid,
+                config->ps5
+                    ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5
+                    : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
+
+        if(err == CHIAKI_ERR_SUCCESS)
+            err = chiaki_holepunch_session_punch_hole(
+                hp, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+
+        if(err != CHIAKI_ERR_SUCCESS)
+        {
+            CHIAKI_LOGE(&s->log,
+                "PSN negotiation failed: %s",
+                chiaki_error_string(err));
+
+            chiaki_holepunch_session_fini(hp);
+            goto create_failed;
+        }
+
+        info.holepunch_session = hp;
+        memcpy(info.psn_account_id, account_id,
+            CHIAKI_PSN_ACCOUNT_ID_SIZE);
+
+        info.auto_regist = false;
+#else
+        goto create_failed;
+#endif
+    }
+
+    // Chiaki takes ownership of holepunch_session here.
+    // It also releases it if initialization fails.
+    if(chiaki_session_init(
+        &s->session, &info, &s->log) != CHIAKI_ERR_SUCCESS)
+        goto create_failed;
+
 	s->initialized = true;
 
 	chiaki_opus_decoder_init(&s->opus, &s->log);
@@ -762,6 +830,38 @@ CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallb
 	chiaki_session_set_video_sample_cb(&s->session, video_cb, s);
 	chiaki_session_set_event_cb(&s->session, event_cb, s);
 	return s;
+
+create_failed:
+    pthread_mutex_destroy(&s->state_mutex);
+    pthread_mutex_destroy(&s->audio_mutex);
+    pthread_mutex_destroy(&s->mic_mutex);
+    free(s->host);
+    free(s);
+    return NULL;
+}
+
+CKSession *ck_session_create(
+    const CKSessionConfig *config,
+    const CKSessionCallbacks *callbacks)
+{
+    return ck_session_create_internal(
+        config, callbacks, NULL, NULL, NULL, false);
+}
+
+CKSession *ck_session_create_psn(
+    const CKSessionConfig *config,
+    const CKSessionCallbacks *callbacks,
+    const char *access_token,
+    const uint8_t console_uid[32],
+    const uint8_t account_id[8],
+    bool force_port_guessing)
+{
+    if(!access_token)
+        return NULL;
+
+    return ck_session_create_internal(
+        config, callbacks, access_token,
+        console_uid, account_id, force_port_guessing);
 }
 
 int ck_session_start(CKSession *s)

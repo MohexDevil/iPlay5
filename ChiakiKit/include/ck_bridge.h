@@ -203,6 +203,16 @@ extern "C"
     typedef struct CKSession CKSession;
 
     CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallbacks *callbacks);
+
+    // PSN internet connection. Call on a background thread.
+    CKSession *ck_session_create_psn(
+        const CKSessionConfig *config,
+        const CKSessionCallbacks *callbacks,
+        const char *access_token,
+        const uint8_t console_uid[32],
+        const uint8_t account_id[8],
+        bool force_port_guessing);
+
     int ck_session_start(CKSession *session);
     /// Asks the session to stop; CK_EVENT_QUIT follows.
     void ck_session_stop(CKSession *session);
