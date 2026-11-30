@@ -110,6 +110,7 @@ final class StreamSession {
 	@ObservationIgnored private let audio = AudioOutput()
 	@ObservationIgnored private var decoder: VideoDecoder?
 	@ObservationIgnored private var handle: OpaquePointer?
+    @ObservationIgnored private var psnConnecting = false
 	@ObservationIgnored private var connectionRef: Unmanaged<Connection>?
 	/// Bumped on every teardown, so late events from an old connection are ignored
 	@ObservationIgnored private var connectionID = 0
@@ -203,7 +204,7 @@ final class StreamSession {
 	// MARK: - Lifecycle
 
 	func start() {
-		guard handle == nil else { return }
+		guard handle == nil, !psnConnecting else { return }
 		// A reconnect that came due while the user is in another app waits for them to come back
 		if backgrounded {
 			resumeInForeground = true
@@ -315,10 +316,127 @@ final class StreamSession {
 			if level & 1 != 0 { chiakiLog.error("\(text, privacy: .public)") } else { chiakiLog.info("\(text, privacy: .public)") }
 		}
 
-		let created: OpaquePointer? = console.host.withCString { host in
-			config.host = host
-			return ck_session_create(&config, &callbacks)
-		}
+        if let uid = console.psnDeviceUID {
+            guard ck_psn_available(),
+                  uid.utf8.count == 64,
+                  let account = console.psnAccountID,
+                  let accountBytes = Data(base64Encoded: account),
+                  accountBytes.count == 8 else {
+                teardown()
+                state = .ended(error: "Invalid PSN configuration.")
+                return
+            }
+
+            var uidBytes: [UInt8] = []
+            var index = uid.startIndex
+
+            for _ in 0..<32 {
+                let next = uid.index(index, offsetBy: 2)
+                guard let byte = UInt8(uid[index..<next], radix: 16) else {
+                    teardown()
+                    state = .ended(error: "Invalid PSN console UID.")
+                    return
+                }
+                uidBytes.append(byte)
+                index = next
+            }
+
+            psnConnecting = true
+            let attemptID = connectionID
+            let savedConfig = config
+            let savedCallbacks = callbacks
+            let deviceBytes = uidBytes
+
+            // Keep callbacks alive until native negotiation finishes.
+            let retained = ref.retain()
+
+            Task { @MainActor in
+                do {
+                    let credentials = try await PSNAuth.validCredentials()
+
+                    guard credentials.accountID == account else {
+                        throw PSNAuth.Failure.badResponse(
+                            "PSN account has changed."
+                        )
+                    }
+
+                    guard self.connectionID == attemptID else {
+                        self.psnConnecting = false
+                        retained.release()
+                        return
+                    }
+
+                    let created: OpaquePointer? =
+                        await withCheckedContinuation { continuation in
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                var cfg = savedConfig
+                                var cb = savedCallbacks
+
+                                let result = credentials.accessToken.withCString { token in
+                                    deviceBytes.withUnsafeBufferPointer { device in
+                                        accountBytes.withUnsafeBytes { accountBuffer in
+                                            ck_session_create_psn(
+                                                &cfg,
+                                                &cb,
+                                                token,
+                                                device.baseAddress,
+                                                accountBuffer.bindMemory(to: UInt8.self).baseAddress,
+                                                false
+                                            )
+                                        }
+                                    }
+                                }
+
+                                continuation.resume(returning: result)
+                            }
+                        }
+
+                    guard self.connectionID == attemptID else {
+                        if let created {
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                ck_session_destroy(created)
+                                DispatchQueue.main.async {
+                                    self.psnConnecting = false
+                                    retained.release()
+                                }
+                            }
+                        } else {
+                            self.psnConnecting = false
+                            retained.release()
+                        }
+                        return
+                    }
+
+                    self.psnConnecting = false
+                    retained.release()
+                    self.finishConnection(created, ref: ref)
+
+                } catch {
+                    self.psnConnecting = false
+                    retained.release()
+
+                    guard self.connectionID == attemptID else { return }
+
+                    self.teardown()
+                    self.state = .ended(error: error.localizedDescription)
+                }
+            }
+
+            return
+        }
+
+        let created: OpaquePointer? = console.host.withCString { host in
+            config.host = host
+            return ck_session_create(&config, &callbacks)
+        }
+
+        finishConnection(created, ref: ref)
+    }
+
+    private func finishConnection(
+        _ created: OpaquePointer?,
+        ref: Unmanaged<Connection>
+    ) {
 		guard let created else {
 			ref.release()
 			connectionRef = nil
