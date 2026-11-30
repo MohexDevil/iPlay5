@@ -1,6 +1,9 @@
 name: Experimental PSN transport compile
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - psn-remote-play
 permissions:
   contents: read
 jobs:
