@@ -404,7 +404,7 @@ final class StreamSession {
                                                 token,
                                                 device.baseAddress,
                                                 accountBuffer.bindMemory(to: UInt8.self).baseAddress,
-                                                false
+                                                true
                                             )
                                         }
                                     }
@@ -1030,7 +1030,11 @@ final class StreamSession {
 				DispatchQueue.main.asyncAfter(deadline: .now() + pow(2, Double(attempt - 1)), execute: work)
 			} else {
 				reconnectAttempt = 0
-				state = .ended(error: wasError ? message : nil)
+				if console.psnDeviceUID != nil {
+                    state = .ended(error: "PSN disconnected [\(code)]: \(message ?? "No details")")
+                } else {
+                    state = .ended(error: wasError ? message : nil)
+                }
 			}
 		default:
 			break
