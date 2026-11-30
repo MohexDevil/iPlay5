@@ -9,12 +9,12 @@
 
 static void registration_key_lengths(void)
 {
-	const char encoded[] = "110022334400";
+	const char encoded[] = "a100b2c3d4e5ff00";
 	char key[CHIAKI_RPCRYPT_KEY_SIZE] = { 0 };
 	char hex[sizeof(key) * 2 + 1];
 	size_t length = sizeof(key);
 	assert(parse_hex((uint8_t *)key, &length, encoded, strlen(encoded)) == CHIAKI_ERR_SUCCESS);
-	assert(length == 6);
+	assert(length == 8);
 	assert(format_session_regist_key(hex, sizeof(hex), key, sizeof(key), true, length) == CHIAKI_ERR_SUCCESS);
 	assert(strcmp(hex, encoded) == 0);
 
@@ -25,6 +25,19 @@ static void registration_key_lengths(void)
 	assert(format_session_regist_key(hex, sizeof(hex), key, sizeof(key), true, 0) == CHIAKI_ERR_INVALID_DATA);
 	assert(format_session_regist_key(hex, sizeof(hex), key, sizeof(key), true, sizeof(key) + 1) == CHIAKI_ERR_INVALID_DATA);
 	assert(format_session_regist_key(hex, 2, key, sizeof(key), true, length) == CHIAKI_ERR_BUF_TOO_SMALL);
+}
+
+static void registration_key_hex_digits(void)
+{
+	for(unsigned int byte = 0; byte <= UINT8_MAX; byte++)
+	{
+		const uint8_t key = (uint8_t)byte;
+		char actual[3], expected[3];
+		snprintf(expected, sizeof(expected), "%02x", byte);
+		assert(format_session_regist_key(actual, sizeof(actual), (const char *)&key,
+				sizeof(key), true, sizeof(key)) == CHIAKI_ERR_SUCCESS);
+		assert(strcmp(actual, expected) == 0);
+	}
 }
 
 static void verify_registration_crypto(ChiakiTarget target, const uint8_t expected_iv[16])
@@ -63,6 +76,7 @@ int main(void)
 		0x90, 0x44, 0x40, 0x82, 0x73, 0xf8, 0x04, 0x4d, 0xca, 0x76, 0x7b, 0x5a, 0x16, 0x39, 0x4d, 0x64
 	};
 	registration_key_lengths();
+	registration_key_hex_digits();
 	verify_registration_crypto(CHIAKI_TARGET_PS4_10, ps4_iv);
 	verify_registration_crypto(CHIAKI_TARGET_PS5_1, ps5_iv);
 	return 0;
