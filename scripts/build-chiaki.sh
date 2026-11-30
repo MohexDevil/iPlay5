@@ -25,7 +25,7 @@ build_slice() {
 		-DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_IOS" \
 		-DCMAKE_BUILD_TYPE="$CONFIG" \
 		-DIPLAY5_PSN_TRANSPORT="${IPLAY5_PSN_TRANSPORT:-ON}" \
-		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null
+		-DCMAKE_POLICY_VERSION_MINIMUM=3.5
 	cmake --build "$dir"
 	# Merge every static lib into one archive
 	local libs
