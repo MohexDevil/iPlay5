@@ -1,4 +1,4 @@
-# iOS build of chiaki-ng's core library (local-network play only).
+# iOS build of chiaki-ng's core library.
 #
 # Builds chiaki-ng lib + jerasure/gf-complete + nanopb + mbedtls 3.6 LTS + opus as
 # static libraries for one Apple platform slice. scripts/build-chiaki.sh merges
@@ -8,8 +8,8 @@
 # - mbedtls instead of OpenSSL (upstream's Switch code path). chiaki's mbedtls
 #   code targets 2.x, so shim/mbedtls_compat.h is force-included to build it
 #   against 3.6 without patching the submodule.
-# - PSN internet play (remote/holepunch.c, aia*.c) is replaced by stubs, which
-#   removes curl, libevent, json-c and miniupnpc.
+# - IPLAY5_PSN_TRANSPORT compiles the PSN internet transport. Turning it off
+#   substitutes stubs and omits curl, libevent, json-c and miniupnpc.
 # - takion.pb.{c,h} are pre-generated in generated/ so protoc/python are not
 #   needed at build time. Regenerate them with nanopb's generator from
 #   vendor/chiaki-ng/lib/protobuf/takion.proto if a chiaki-ng bump changes it.
@@ -110,7 +110,7 @@ foreach(PATCH_FILE ${CHIAKI_PATCHES})
 	message(STATUS "Applied chiaki-ng patch ${PATCH_FILE}")
 endforeach()
 
-# Experimental PSN transport build. The Swift UI still uses direct IP.
+# PSN transport and its dependencies
 set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
 option(IPLAY5_PSN_TRANSPORT "Build upstream PSN transport" ON)
 if(IPLAY5_PSN_TRANSPORT)

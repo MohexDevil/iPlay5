@@ -204,14 +204,21 @@ extern "C"
 
     CKSession *ck_session_create(const CKSessionConfig *config, const CKSessionCallbacks *callbacks);
 
-    // PSN internet connection. Call on a background thread.
+    typedef struct CKPSNCancellation CKPSNCancellation;
+    CKPSNCancellation *ck_psn_cancellation_create(void);
+    void ck_psn_cancellation_request(CKPSNCancellation *cancel);
+    void ck_psn_cancellation_destroy(CKPSNCancellation *cancel);
+
+    // PSN internet connection. Call on a background thread. Keep cancel alive
+    // until this call returns. Requesting cancellation is safe on another thread.
     CKSession *ck_session_create_psn(
         const CKSessionConfig *config,
         const CKSessionCallbacks *callbacks,
         const char *access_token,
         const uint8_t console_uid[32],
         const uint8_t account_id[8],
-        bool force_port_guessing);
+        bool force_port_guessing,
+        CKPSNCancellation *cancel);
 
     int ck_session_start(CKSession *session);
     /// Asks the session to stop; CK_EVENT_QUIT follows.

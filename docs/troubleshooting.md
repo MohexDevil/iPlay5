@@ -4,6 +4,8 @@
 
 Right after the problem happens, without closing the app, open **Settings › Share diagnostics** (or **Share diagnostics** at the bottom of the stream menu, if you're mid-stream) and attach the file to a [GitHub issue](https://github.com/reefbarman/iPlay5/issues/new). **Report a problem on GitHub** in the same section opens a new issue.
 
+On the disconnect screen, **Copy Connection Logs** copies the latest attempt with the build, commit and elapsed time. For PSN connections, it includes the registration, Session Request, CTRL and DATA results without including addresses, console identifiers or credentials. Paste it into your bug report if the connection fails.
+
 The report is plain text, so you can check it before sending. It has the app version, your phone model, screen details, connected controllers, settings and the app's logs since it was opened. IP and MAC addresses, keys, account IDs, console names and remote addresses are removed.
 
 ## Controller problems

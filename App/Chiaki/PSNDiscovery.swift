@@ -11,6 +11,27 @@ struct PSNDevice: Identifiable, Sendable {
 }
 
 enum PSNDiscovery {
+    static func decodeUID(_ string: String) -> [UInt8]? {
+        let hex = Array(string.utf8)
+        guard hex.count == 64 else { return nil }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(32)
+        for i in stride(from: 0, to: hex.count, by: 2) {
+            guard let high = hexNibble(hex[i]), let low = hexNibble(hex[i + 1]) else { return nil }
+            bytes.append(high << 4 | low)
+        }
+        return bytes
+    }
+
+    private static func hexNibble(_ value: UInt8) -> UInt8? {
+        switch value {
+        case 48...57: value - 48
+        case 65...70: value - 55
+        case 97...102: value - 87
+        default: nil
+        }
+    }
+
     private final class DeviceBuffer {
         var devices: [PSNDevice] = []
     }
