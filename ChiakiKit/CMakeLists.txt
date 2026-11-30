@@ -111,7 +111,7 @@ foreach(PATCH_FILE ${CHIAKI_PATCHES})
 endforeach()
 
 # Experimental PSN transport build. The Swift UI still uses direct IP.
-option(IPLAY5_PSN_TRANSPORT "Build upstream PSN transport" OFF)
+option(IPLAY5_PSN_TRANSPORT "Build upstream PSN transport" ON)
 if(IPLAY5_PSN_TRANSPORT)
     include(FetchContent)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
