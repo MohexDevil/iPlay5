@@ -1,0 +1,54 @@
+--- a/src/session.c
++++ b/src/session.c
+@@ -951,6 +951,31 @@
+ 		return CHIAKI_ERR_UNKNOWN;
+ 	}
+ 
++	if(session->holepunch_session)
++	{
++		size_t last_nonzero = 0;
++		for(size_t i = 0; i < sizeof(session->connect_info.regist_key); i++)
++		{
++			if(session->connect_info.regist_key[i])
++				last_nonzero = i + 1;
++		}
++
++		CHIAKI_LOGI(session->log,
++			"PSN DIAG: key_capacity=%u key_sent=%u key_extent=%u",
++			(unsigned int)sizeof(session->connect_info.regist_key),
++			(unsigned int)regist_key_len,
++			(unsigned int)last_nonzero);
++
++		CHIAKI_LOGI(session->log,
++			"PSN DIAG: target=%d version=%s path=%s port=%d host_length=%u request_length=%d",
++			(int)session->target,
++			rp_version_str,
++			path,
++			port,
++			(unsigned int)strlen(session->connect_info.hostname),
++			request_len);
++	}
++
+ 	CHIAKI_LOGI(session->log, "Sending session request");
+ 	chiaki_log_hexdump(session->log, CHIAKI_LOG_VERBOSE, (uint8_t *)send_buf, request_len);
+ 	if(!session->rudp)
+@@ -1033,6 +1058,19 @@
+ 
+ 	SessionResponse response;
+ 	parse_session_response(&response, &http_response);
++
++	if(session->holepunch_session)
++	{
++		CHIAKI_LOGI(session->log,
++			"PSN DIAG: HTTP=%d reason=0x%08x nonce_present=%d",
++			(int)http_response.code,
++			(unsigned int)response.error_code,
++			response.nonce != NULL);
++
++		CHIAKI_LOGI(session->log,
++			"PSN DIAG: server_version=%s",
++			response.rp_version ? response.rp_version : "absent");
++	}
+ 
+ 	ChiakiErrorCode r = CHIAKI_ERR_UNKNOWN;
+ 	if(response.success)
