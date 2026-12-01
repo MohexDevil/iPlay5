@@ -58,3 +58,11 @@ third_party="$ROOT/vendor/chiaki-ng/third-party"
 	"$TEMP"/src/{common,ctrl,session,rpcrypt,log,random,sock,stoppipe,thread,time}.c \
 	"$TEMP"/src/remote/{rudp,rudpsendbuffer}.c "${OPENSSL_FLAGS[@]}" -lcrypto -o "$TEMP/stream-switch-tests"
 "$TEMP/stream-switch-tests"
+
+"${CC:-cc}" -std=gnu11 -O2 -pthread -ffunction-sections -fdata-sections "$strip_unused" \
+	-I"$TEMP/include" -I"$TEMP/src" -I"$ROOT/ChiakiKit/shim" \
+	-I"$ROOT/ChiakiKit/generated" -I"$third_party/nanopb" "${OPENSSL_FLAGS[@]}" \
+	-I"$third_party/jerasure/include" -I"$third_party/gf-complete/include" \
+	"$ROOT/ChiakiKit/tests/psn_media_startup.c" "$TEMP"/src/{common,thread,time,log}.c \
+	-o "$TEMP/media-startup-tests"
+"$TEMP/media-startup-tests"

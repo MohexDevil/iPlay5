@@ -40,7 +40,7 @@ jobs:
           command -v cmake >/dev/null && command -v ninja >/dev/null || brew install cmake ninja
           xcodebuild -downloadComponent MetalToolchain || true
 
-      - name: Test Remote Play registration and UDP candidate discovery
+      - name: Test registration, UDP discovery and stream-switch control frames
         run: OPENSSL_ROOT="$(brew --prefix openssl@3)" scripts/test-psn-native.sh
 
       - name: Build PSN ChiakiKit
@@ -75,6 +75,9 @@ jobs:
           grep -F 'PSN connection: %s HTTP=' "$ipa_check/strings.txt"
           grep -F 'Session request key encoding %s' "$ipa_check/strings.txt"
           grep -F 'UDP candidate checks timed out' "$ipa_check/strings.txt"
+          grep -F 'text keyboard off for PSN' "$ipa_check/strings.txt"
+          grep -F 'Ignored switch ACK without a pending request' "$ipa_check/strings.txt"
+          grep -F 'Stream BANG reply' "$ipa_check/strings.txt"
           shasum -a 256 build/iPlay5.ipa
 
       - name: Upload IPA

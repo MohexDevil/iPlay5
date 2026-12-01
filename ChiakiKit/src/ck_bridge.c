@@ -513,6 +513,12 @@ static void event_cb(ChiakiEvent *event, void *user)
 			if(s->psn && event->quit.reason == CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_CRASH)
 				category = "Console rejected the session request (0x80108b15)";
 			const char *detail = s->psn ? NULL : event->quit.reason_str;
+			if(s->psn && event->quit.reason == CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN
+					&& s->session.stream_connection.startup_stage)
+			{
+				category = s->session.stream_connection.startup_stage;
+				detail = chiaki_error_string(s->session.stream_connection.startup_result);
+			}
 			char msg[512];
 			snprintf(msg, sizeof(msg), "%s%s%s", category, detail ? ": " : "", detail ? detail : "");
 			s->cb.on_event(s->cb.user, CK_EVENT_QUIT, (int)event->quit.reason, msg);

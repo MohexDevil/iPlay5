@@ -8,6 +8,8 @@ On the disconnect screen, **Copy Connection Logs** copies the latest attempt wit
 
 If the log ends at **CTRL holepunch**, check the UDP candidate summary. It shows how many candidate paths the console advertised and whether any datagrams arrived. If the log reaches **Session request HTTP**, the control tunnel opened. The HTTP status and application reason on that line describe the console’s response.
 
+After the DATA holepunch succeeds, **Media negotiation** marks the first attempt to start audio and video. **Stream Takion handshake**, **Stream BANG reply** and **Stream parameters (STREAMINFO)** show which reply iPlay5 received or timed out waiting for. **Stream connected** means the console and iPlay5 finished negotiating the stream.
+
 The report is plain text, so you can check it before sending. It has the app version, your phone model, screen details, connected controllers, settings and the app's logs since it was opened. IP and MAC addresses, keys, account IDs, console names and remote addresses are removed.
 
 ## Controller problems
