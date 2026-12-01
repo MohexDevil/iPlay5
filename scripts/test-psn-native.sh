@@ -42,3 +42,19 @@ echo "PS4/PS5 registration IVs, PSN ciphertext parity and registration key encod
 	"$ROOT/ChiakiKit/tests/psn_stun.c" "$TEMP/src/log.c" "$TEMP/src/random.c" \
 	"${OPENSSL_FLAGS[@]}" -lcrypto -o "$TEMP/stun-tests"
 "$TEMP/stun-tests"
+
+# Link the production CTRL, RPCrypt and RUDP paths used by the socket fixture.
+# Dead stripping keeps unrelated video and discovery entry points out of this host test.
+if [ "$(uname -s)" = Darwin ]; then
+	strip_unused=-Wl,-dead_strip
+else
+	strip_unused=-Wl,--gc-sections
+fi
+third_party="$ROOT/vendor/chiaki-ng/third-party"
+"${CC:-cc}" -std=gnu11 -O2 -pthread -ffunction-sections -fdata-sections "$strip_unused" \
+	-I"$TEMP/include" -I"$TEMP/src" -I"$ROOT/ChiakiKit/shim" \
+	-I"$third_party/jerasure/include" -I"$third_party/gf-complete/include" \
+	"$ROOT/ChiakiKit/tests/psn_stream_switch.c" \
+	"$TEMP"/src/{common,ctrl,session,rpcrypt,log,random,sock,stoppipe,thread,time}.c \
+	"$TEMP"/src/remote/{rudp,rudpsendbuffer}.c "${OPENSSL_FLAGS[@]}" -lcrypto -o "$TEMP/stream-switch-tests"
+"$TEMP/stream-switch-tests"
