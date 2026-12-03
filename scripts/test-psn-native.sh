@@ -26,6 +26,17 @@ OPENSSL_FLAGS=()
 if [ -n "${OPENSSL_ROOT:-}" ]; then
 	OPENSSL_FLAGS+=("-I$OPENSSL_ROOT/include" "-L$OPENSSL_ROOT/lib")
 fi
+# Use the host's libcurl for a real loopback POST. The curl compatibility shim
+# is only for transport-disabled builds and must not be on this include path.
+JSON_FLAGS=()
+if [ -n "${JSON_C_ROOT:-}" ]; then
+	JSON_FLAGS+=("-I$JSON_C_ROOT/include" "-L$JSON_C_ROOT/lib")
+fi
+"${CC:-cc}" -std=gnu11 -O2 -fstack-protector-all -pthread \
+	-I"$TEMP/include" "${JSON_FLAGS[@]}" "$ROOT/ChiakiKit/tests/psn_start.c" \
+	"$TEMP"/src/{base64,log,time}.c -lcurl -ljson-c -o "$TEMP/start-tests"
+"$TEMP/start-tests"
+
 CORE=("-I$TEMP/include" "-I$TEMP/src" "$ROOT/ChiakiKit/tests/psn_protocol.c" "$TEMP/src/rpcrypt.c")
 "${CC:-cc}" -std=gnu11 -O2 -fstack-protector-all \
 	"${CORE[@]}" "${OPENSSL_FLAGS[@]}" -lcrypto -o "$TEMP/openssl-tests"

@@ -36,12 +36,12 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          brew install xcodegen openssl@3
+          brew install xcodegen openssl@3 json-c
           command -v cmake >/dev/null && command -v ninja >/dev/null || brew install cmake ninja
           xcodebuild -downloadComponent MetalToolchain || true
 
-      - name: Test registration, UDP discovery and stream-switch control frames
-        run: OPENSSL_ROOT="$(brew --prefix openssl@3)" scripts/test-psn-native.sh
+      - name: Test PSN session start, registration, UDP discovery and media negotiation
+        run: JSON_C_ROOT="$(brew --prefix json-c)" OPENSSL_ROOT="$(brew --prefix openssl@3)" scripts/test-psn-native.sh
 
       - name: Build PSN ChiakiKit
         env:
@@ -78,6 +78,8 @@ jobs:
           grep -F 'text keyboard off for PSN' "$ipa_check/strings.txt"
           grep -F 'Ignored switch ACK without a pending request' "$ipa_check/strings.txt"
           grep -F 'Stream BANG reply' "$ipa_check/strings.txt"
+          grep -F 'PS5 start command attempt=' "$ipa_check/strings.txt"
+          grep -F 'Console start confirmed (member and registration data)' "$ipa_check/strings.txt"
           shasum -a 256 build/iPlay5.ipa
 
       - name: Upload IPA
