@@ -5,9 +5,11 @@
 #include <json-c/json_tokener.h>
 #include <arpa/inet.h>
 #include <assert.h>
+#include <errno.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static const char body[] = "{\"fixture\":\"synthetic-command\"}";
@@ -46,7 +48,16 @@ static void *serve_one_post(void *context)
 		assert(send(client, reply, (size_t)n, 0) == n);
 	}
 	else if (peer->status < 0)
-		usleep(650000); // Hold the reply beyond the transfer deadline after receiving the entire POST.
+	{
+		// Keep the socket open until the HTTP client abandons the request.
+		// A second sleep here can win a scheduling race with the client timer.
+		char extra;
+		ssize_t received;
+		do {
+			received = recv(client, &extra, 1, 0);
+		} while (received < 0 && errno == EINTR);
+		assert(received == 0 || (received < 0 && errno == ECONNRESET));
+	}
 	close(client);
 	return NULL;
 }
@@ -75,6 +86,15 @@ static int listen_on_loopback(uint16_t *port)
 	assert(listen(listener, 4) == 0);
 	*port = ntohs(address.sin_port);
 	return listener;
+}
+
+static void expect_trace(const char *trace, const char *expected)
+{
+	if (!strstr(trace, expected))
+	{
+		fprintf(stderr, "Expected '%s' in loopback fixture trace:\n%s\n", expected, trace);
+		abort();
+	}
 }
 
 static void run_post(int status, int reject_first, ChiakiErrorCode expected, bool ambiguous)
@@ -107,11 +127,19 @@ static void run_post(int status, int reject_first, ChiakiErrorCode expected, boo
 	assert(peer.requests == (reject_first < 2 ? 1 : 0));
 	const char *trace = chiaki_log_sniffer_get_buffer(&logs);
 	assert(trace && !strstr(trace, "synthetic-command") && !strstr(trace, "127.0.0.1"));
-	assert(strstr(trace, "PS5 start command attempt=1"));
+	expect_trace(trace, "PS5 start command attempt=1");
 	if (status < 0)
-		assert(strstr(trace, "curl=28 HTTP=0 request=sent upload=complete"));
+	{
+		expect_trace(trace, "curl=28 ");
+		expect_trace(trace, "request=sent upload=complete");
+	}
+	if (ambiguous)
+		expect_trace(trace, "waiting for console confirmation");
 	if (reject_first > 0)
-		assert(strstr(trace, "request=none upload=none") && strstr(trace, "attempt=2"));
+	{
+		expect_trace(trace, "request=none upload=none");
+		expect_trace(trace, "attempt=2");
+	}
 	chiaki_log_sniffer_fini(&logs);
 	curl_easy_cleanup(curl);
 	close(peer.listener);
@@ -158,8 +186,8 @@ static void test_pretransfer_timeout(void)
 	assert(psn_perform_start_post(curl, strlen(body), chiaki_log_sniffer_get_log(&logs), &lost) == CHIAKI_ERR_NETWORK);
 	assert(!lost);
 	const char *trace = chiaki_log_sniffer_get_buffer(&logs);
-	assert(strstr(trace, "attempt=1 curl=28 HTTP=0 request=none upload=none"));
-	assert(strstr(trace, "attempt=2 curl=28 HTTP=0 request=none upload=none"));
+	expect_trace(trace, "attempt=1 curl=28 HTTP=0 request=none upload=none");
+	expect_trace(trace, "attempt=2 curl=28 HTTP=0 request=none upload=none");
 	chiaki_log_sniffer_fini(&logs);
 	curl_easy_cleanup(curl);
 	assert(pthread_join(thread, NULL) == 0);

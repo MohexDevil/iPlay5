@@ -25,11 +25,12 @@ static inline ChiakiErrorCode psn_perform_start_post(CURL *curl, size_t body_siz
 		bool have_upload = curl_easy_getinfo(curl, CURLINFO_SIZE_UPLOAD_T, &uploaded) == CURLE_OK;
 		bool have_pretransfer = curl_easy_getinfo(curl, CURLINFO_PRETRANSFER_TIME_T, &pretransfer) == CURLE_OK;
 		bool full = have_upload && body_size > 0 && uploaded == (curl_off_t)body_size;
+		bool sent = (have_request && request_size > 0) || (have_upload && uploaded > 0);
+		const char *request = sent ? "sent" : have_request && have_upload ? "none" : "unknown";
 		const char *upload = !have_upload ? "unknown" : full ? "complete" : uploaded ? "partial" : "none";
 		PSN_TRACE(log, CHIAKI_LOG_INFO,
 			"PS5 start command attempt=%u curl=%d HTTP=%ld request=%s upload=%s, %" PRIu64 " ms",
-			attempt, (int)res, http, !have_request ? "unknown" : request_size ? "sent" : "none",
-			upload, chiaki_time_now_monotonic_ms() - start);
+			attempt, (int)res, http, request, upload, chiaki_time_now_monotonic_ms() - start);
 		if (res == CURLE_ABORTED_BY_CALLBACK)
 			return CHIAKI_ERR_CANCELED;
 		if (!have_http)
