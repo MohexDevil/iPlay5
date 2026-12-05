@@ -6,6 +6,8 @@ Right after the problem happens, without closing the app, open **Settings › Sh
 
 On the disconnect screen, **Copy Connection Logs** copies the latest attempt with the build, commit and elapsed time. For PSN connections, it includes the registration, Session Request, CTRL and DATA results without including addresses, console identifiers or credentials. Paste it into your bug report if the connection fails.
 
+If the PS5 shows a required system software update, install it before retrying internet play. PlayStation lists current system software in its [Remote Play requirements](https://www.playstation.com/en-us/support/games/ps4-remote-play-connection-troubleshooting/). A timeout alone does not identify an update requirement.
+
 If the log ends at **PSN session start**, look for **PS5 start command**. Each attempt shows the curl result, HTTP status and whether the app sent the command. After a connection failure before sending, iPlay5 can try once more. If the whole command was sent but the reply was lost, iPlay5 waits for the selected PS5 to join and provide its registration data. **Console start confirmed** means it received both events.
 
 If the log ends at **CTRL holepunch**, check the UDP candidate summary. It shows how many candidate paths the console advertised and whether any datagrams arrived. If the log reaches **Session request HTTP**, the control tunnel opened. The HTTP status and application reason on that line describe the console’s response.

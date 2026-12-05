@@ -4,12 +4,12 @@ iPlay5 is tuned for the iPhone Duo's near-square inner screen, and works on any 
 
 ## Inner and outer screens
 
-- **Inner screen:** the stream plays here, drawn at the panel's native resolution. The app stays in landscape once it's sideways.
+- **Inner screen:** the stream plays here, drawn at the panel's native resolution. Opening the stream requests landscape automatically.
 - **Outer screen:** portrait. Browse, add, link and wake consoles here. Tap **Play** and iPlay5 shows **Open your phone to play**, then connects as soon as you unfold.
 - **Folding mid-game** pauses the picture and sound but keeps the connection open. Unfold to keep playing.
 - If iPlay5 ever mistakes the inner screen for the folded one (for example with an unusual Display Zoom setting), **Play here anyway** starts the stream regardless.
 
-On other iPhones, menus are portrait and the stream plays in landscape. On iPad, the app and the stream work in any orientation and window size.
+On other iPhones and full-screen iPads, opening a stream requests landscape. Closing it restores the previous orientation. Windowed iPad sessions use the available space.
 
 ## Controller
 

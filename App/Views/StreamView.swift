@@ -25,9 +25,6 @@ struct StreamView: View {
 	@State private var folded = false
 	/// The user says this screen is fine, whatever the fold check thinks
 	@State private var playHereAnyway = false
-	/// Unfolded but the window is portrait: we wait (or pause) and ask the user
-	/// to turn the phone. Once a stream is landscape, AppDelegate locks it there.
-	@State private var portrait = false
 	@State private var windowSize: CGSize = .zero
 	@State private var hasController = ControllerInput.hasSupportedController
 	@State private var autoShowsControls = !ControllerInput.hasSupportedController
@@ -56,7 +53,7 @@ struct StreamView: View {
 	/// The controller drives the status overlays only while one is showing and uncovered.
 	/// While streaming, its input goes to the console instead.
 	private var overlayGamepadActive: Bool {
-		guard let session, !folded, !portrait, !showMenu, scenePhase == .active else { return false }
+		guard let session, !folded, !showMenu, scenePhase == .active else { return false }
 		switch session.state {
 		case .idle, .connecting, .needsPIN, .reconnecting, .applyingSettings, .ended: return true
 		case .streaming, .consoleAsleep: return false
@@ -136,7 +133,7 @@ struct StreamView: View {
 	private var canCaptureStream: Bool {
 		guard let session else { return false }
 		return session.state == .streaming && !session.goingToSleep && session.keyboardText == nil
-			&& !folded && !portrait && scenePhase == .active
+			&& !folded && scenePhase == .active
 	}
 
 	private var acceptsScreenInput: Bool { canCaptureStream && !showMenu }
@@ -149,15 +146,19 @@ struct StreamView: View {
 				.onAppear { updateFolded(geo.size) }
 				.onChange(of: geo.size) { _, size in updateFolded(size) }
 		}
-		// The text input keyboard must not shrink our size: that reads as folded/portrait,
-		// which hides the text box, which closes the keyboard, and round it goes
+		.background {
+			StreamOrientation(playable: windowSize != .zero && !folded, active: scenePhase == .active,
+				connected: session?.state == .streaming)
+				.allowsHitTesting(false)
+				.accessibilityHidden(true)
+		}
+		// Keep the software keyboard from changing fold detection and hiding the text box.
 		.ignoresSafeArea(.keyboard)
 		.statusBarHidden()
 		.persistentSystemOverlays(.hidden)
 		.defersSystemGestures(on: .all)
 		// The session itself starts from updateFolded, once we know we're on a usable screen
 		.onAppear {
-			AppDelegate.setStreaming(true)
 			refreshControllerPresence()
 			gamepad.onConfirm = overlayConfirm
 			gamepad.onCancel = overlayCancel
@@ -300,7 +301,7 @@ struct StreamView: View {
 					.transition(.opacity)
 			}
 
-			if let session, !marketingScreenshotMode, !folded, !portrait {
+			if let session, !marketingScreenshotMode, !folded {
 				if let check = session.connectionCheck {
 					// With stats showing, the countdown sits in the stats line instead
 					if session.settings.statsMode == .off {
@@ -313,7 +314,7 @@ struct StreamView: View {
 				}
 			}
 
-			if let session, let text = session.keyboardText, !folded, !portrait {
+			if let session, let text = session.keyboardText, !folded {
 				KeyboardOverlay(
 					initialText: text,
 					onChange: { session.keyboardChanged($0) },
@@ -326,15 +327,14 @@ struct StreamView: View {
 				controllerOverlay
 			} else if folded {
 				pausedOverlay
-			} else if portrait {
-				rotateOverlay
 			}
 		}
 	}
 
 	/// Used to map controller motion to the screen
 	private var interfaceOrientation: UIInterfaceOrientation? {
-		(UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation
+		StreamOrientation.Controller.currentScene?.interfaceOrientation
+			?? (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)?.interfaceOrientation
 	}
 
 	// MARK: - Lifecycle
@@ -385,16 +385,14 @@ struct StreamView: View {
 			}
 		}
 		session = nil
-		AppDelegate.setStreaming(false)
 	}
 
 	/// On a foldable, streaming only happens on the inner screen: we wait for the
 	/// unfold before connecting, and pause if it's folded mid-session.
-	/// Normal iPhones are never "folded". iPhones play in landscape, while an
-	/// iPad plays in any window shape (portrait, Split View, Stage Manager).
+	/// Orientation is independent of the connection, including in iPad windows.
 	private func updateFolded(_ size: CGSize) {
 		guard size.width > 0, size.height > 0 else { return }
-		AppDelegate.windowSizeChanged(size)
+		DeviceLayout.noteWindowSize(size)
 		windowSize = size
 		update()
 	}
@@ -404,13 +402,11 @@ struct StreamView: View {
 		guard size.width > 0, size.height > 0 else { return }
 		let isFolded = DeviceLayout.isFolded(size) && !playHereAnyway
 		folded = isFolded
-		portrait = !isFolded && !DeviceLayout.isPad && size.height > size.width
-		let canPlay = !isFolded && !portrait
 		guard session != nil else {
-			if canPlay && !needsController && scenePhase == .active { startSession() }
+			if !isFolded && !needsController && scenePhase == .active { startSession() }
 			return
 		}
-		session?.setPaused(!canPlay || scenePhase != .active)
+		session?.setPaused(isFolded || scenePhase != .active)
 		if let orientation = interfaceOrientation {
 			session?.input.interfaceOrientation = orientation
 		}
@@ -916,19 +912,6 @@ struct StreamView: View {
 		Button("Use virtual controls") { continueWithoutPhysicalController(.auto) }.buttonStyle(.borderedProminent)
 		Button("Connect without controls") { continueWithoutPhysicalController(.never) }.buttonStyle(.bordered)
 		Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(.bordered)
-	}
-
-	private var rotateOverlay: some View {
-		ZStack {
-			Color.black.opacity(0.85).ignoresSafeArea()
-			VStack(spacing: 8) {
-				Image(systemName: "rotate.right").font(.largeTitle)
-				Text("Turn your phone sideways").font(.title2.bold())
-				Text(session == nil ? "\(console.name) connects once you're in landscape." : "Turn to landscape to keep playing.")
-					.foregroundStyle(.secondary)
-				Button(session == nil ? "Cancel" : "Disconnect") { dismiss() }.buttonStyle(.bordered).padding(.top, 8)
-			}
-		}
 	}
 
 	private var pausedOverlay: some View {
