@@ -1,0 +1,104 @@
+name: Publish PSN test IPA
+
+on:
+  push:
+    branches: [psn-previews]
+    paths:
+      - .github/workflows/publish-psn-preview.yml
+      - .github/release-notes/psn-0.14.6-build6.md
+
+permissions: {}
+
+concurrency:
+  group: publish-psn-0.14.6-build6
+
+jobs:
+  publish:
+    if: github.repository == 'MohexDevil/iPlay5'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      SOURCE_SHA: 86e2fc7ef17dc8c40f072d2473c29510f6e4d509
+      TAG: psn-0.14.6-build6
+      IPA: iPlay5-0.14.6-build6.ipa
+      IPA_SHA256: 7614c540af643fabacb0c699c83dc946d8cdbf3bf46f3c3c12719a1e943c3234
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download the packaged IPA from the original build
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: MohexDevil/iPlay5
+          run-id: 47552638531
+          name: iPlay5-PSN-IPA-6
+          path: dist
+
+      - name: Verify the IPA against the installed build
+        working-directory: dist
+        run: |
+          mv iPlay5.ipa "$IPA"
+          printf '%s  %s\n' "$IPA_SHA256" "$IPA" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          python3 - <<'PY'
+          import os
+          import plistlib
+          import zipfile
+
+          with zipfile.ZipFile(os.environ["IPA"]) as archive:
+              info = plistlib.loads(archive.read("Payload/iPlay5.app/Info.plist"))
+          expected = {
+              "CFBundleIdentifier": "io.github.reefbarman.iplay5",
+              "CFBundleShortVersionString": "0.14.6",
+              "CFBundleVersion": "6",
+              "IPlay5SourceCommit": os.environ["SOURCE_SHA"],
+              "UIDeviceFamily": [1, 2],
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  raise SystemExit(f"IPA metadata mismatch for {key}")
+          PY
+
+      - name: Publish and verify the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_info="$RUNNER_TEMP/psn-release.json"
+          tag_ref="refs/tags/$TAG"
+          tag_commit=$(git ls-remote --refs "https://github.com/$GITHUB_REPOSITORY.git" "$tag_ref" | cut -f1)
+          if [[ -n "$tag_commit" && "$tag_commit" != "$SOURCE_SHA" ]]; then
+            echo "Existing preview tag points at a different object." >&2
+            exit 1
+          fi
+
+          if ! gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets > "$release_info"; then
+            gh release create "$TAG" --target "$SOURCE_SHA" --draft --prerelease --latest=false \
+              --title "iPlay5 0.14.6 build 6 – PSN Remote Play preview" \
+              --notes-file .github/release-notes/psn-0.14.6-build6.md
+            gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets > "$release_info"
+          fi
+          jq -e '.isPrerelease' "$release_info" > /dev/null
+          if jq -e '.isDraft' "$release_info" > /dev/null; then
+            jq -e --arg sha "$SOURCE_SHA" '.targetCommitish == $sha' "$release_info" > /dev/null
+            for asset in "$IPA" SHA256SUMS.txt; do
+              if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' "$release_info" > /dev/null; then
+                gh release upload "$TAG" "dist/$asset"
+              fi
+            done
+          fi
+
+          check_dir=$(mktemp -d)
+          gh release download "$TAG" --pattern "$IPA" --pattern SHA256SUMS.txt --dir "$check_dir"
+          cmp dist/SHA256SUMS.txt "$check_dir/SHA256SUMS.txt"
+          (cd "$check_dir" && sha256sum --check SHA256SUMS.txt)
+          if jq -e '.isDraft' "$release_info" > /dev/null; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_SHA"
+          gh release view "$TAG" --json isDraft,isPrerelease,url |
+            jq -er 'select(.isPrerelease and (.isDraft | not)) | .url'
