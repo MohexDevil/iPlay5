@@ -1138,7 +1138,7 @@ private struct StatsOverlay: View {
 			?? (stats.height > 0 ? "\(stats.height)p" : "–")
 		var items = [
 			Item(label: "", value: resolution),
-			Item(label: "fps", value: "\(Int(stats.fps))"),
+			Item(label: "fps", value: stats.presentedFPS.map { "\(Int(stats.fps.rounded())) → \(Int($0.rounded()))" } ?? "\(Int(stats.fps.rounded()))"),
 			Item(label: "Mbps", value: String(format: "%.1f", stats.bitrateMbps)),
 			Item(label: "ping", value: String(format: "%.0f ms", stats.rttMs), warn: stats.rttMs > 40),
 			Item(label: "loss", value: String(format: "%.1f%%", lossPercent), warn: lossPercent >= 1),
@@ -1161,7 +1161,8 @@ private struct StatsOverlay: View {
 		let hz = stats.displayHz > 0 ? " @\(Int(stats.displayHz))Hz" : ""
 		var items = [
 			Item(label: "", value: "\(stats.width)×\(stats.height) \(codec)"),
-			Item(label: "fps", value: "\(Int(stats.fps))\(hz)"),
+			Item(label: "PS5 fps", value: "\(Int(stats.fps.rounded()))"),
+			Item(label: "display fps", value: (stats.presentedFPS.map { "\(Int($0.rounded()))" } ?? "–") + hz),
 			Item(label: "Mbps", value: String(format: "%.1f/%d", stats.bitrateMbps, settings.bitrateMbps)),
 			Item(label: "ping", value: String(format: "%.0fms", stats.rttMs), warn: stats.rttMs > 40),
 			Item(label: "loss", value: String(format: "%.1f%%", lossPercent), warn: lossPercent >= 1),
