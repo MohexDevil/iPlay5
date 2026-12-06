@@ -309,7 +309,7 @@ struct StreamSettings: Codable, Equatable {
 	var hapticsCutoff: Double = 3
 	/// Send the phone's mic to the console for game and party chat
 	var microphone: Bool = false
-	var airPodsQuality: Bool = false
+	var airPodsQuality: Bool = true
 	/// Keep the game audio playing in another app. iOS keeps the app running while it plays,
 	/// so the connection stays up instead of dropping after the ~30 s background allowance.
 	var backgroundAudio: Bool = true
