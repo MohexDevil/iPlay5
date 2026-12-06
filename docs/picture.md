@@ -36,6 +36,8 @@ Settings › Display.
   - MetalFX options only appear on devices that support them, and work in SDR and HDR, Fit and Zoom.
 - **120 Hz screen** (on by default, ProMotion iPhones only): keeps the display at 120 Hz while streaming, so each frame waits at most about 8 ms for the next refresh instead of about 17 ms. Costs a little battery.
 
+The FPS counter shows decoded PS5 frames → presented drawables; advanced stats separate the two rates and the requested display cadence. On a simulator, GPU completions substitute for presentation. When the render queue is under pressure, generated frames can use a sharp native-output draw while real frames retain the 4K MetalFX path. iOS may still restrict refresh rate due to power, accessibility or thermal conditions.
+
 Simple stream stats show **1080p → 4K FX** when the GPU has completed a 3840×2160 MetalFX pass. Advanced stats show the stream resolution, the MetalFX texture and the final output surface separately. **FX off** means the frame used the standard Metal renderer.
 
 ## Frame generation
