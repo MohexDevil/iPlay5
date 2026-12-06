@@ -396,9 +396,10 @@ private struct AudioSettingsPage: View {
 	var body: some View {
 		Form {
 			Section {
-				Toggle("Prioritize AirPods audio quality", isOn: $settings.airPodsQuality)
+				Toggle("Smart gaming audio", isOn: $settings.airPodsQuality)
+					.accessibilityIdentifier("Prioritize AirPods audio quality")
 			} footer: {
-				Text("Keeps game audio in stereo on supported Bluetooth headphones. With voice chat enabled, the iPhone or iPad microphone handles your voice. Advanced stream stats show the active audio route.")
+				Text("Recommended for AirPods and other Bluetooth headphones. Automatically balances stereo quality and responsiveness, with a short 30–40 ms startup/recovery reserve. Voice chat uses the device microphone when possible. No manual EQ or buffer settings needed.")
 			}
 			Section {
 				Toggle("Microphone", isOn: $settings.microphone)
