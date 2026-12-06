@@ -309,6 +309,7 @@ struct StreamSettings: Codable, Equatable {
 	var hapticsCutoff: Double = 3
 	/// Send the phone's mic to the console for game and party chat
 	var microphone: Bool = false
+	var airPodsQuality: Bool = false
 	/// Keep the game audio playing in another app. iOS keeps the app running while it plays,
 	/// so the connection stays up instead of dropping after the ~30 s background allowance.
 	var backgroundAudio: Bool = true
@@ -407,6 +408,7 @@ struct StreamSettings: Codable, Equatable {
 		rumbleCompatibility = try c.decodeIfPresent(Bool.self, forKey: .rumbleCompatibility) ?? d.rumbleCompatibility
 		hapticsCutoff = min(10, max(0, try c.decodeIfPresent(Double.self, forKey: .hapticsCutoff) ?? d.hapticsCutoff))
 		microphone = try c.decodeIfPresent(Bool.self, forKey: .microphone) ?? d.microphone
+		airPodsQuality = try c.decodeIfPresent(Bool.self, forKey: .airPodsQuality) ?? d.airPodsQuality
 		backgroundAudio = try c.decodeIfPresent(Bool.self, forKey: .backgroundAudio) ?? d.backgroundAudio
 		selectIsTouchpad = try c.decodeIfPresent(Bool.self, forKey: .selectIsTouchpad) ?? d.selectIsTouchpad
 		virtualControls = (try? c.decodeIfPresent(VirtualControlsMode.self, forKey: .virtualControls)) ?? d.virtualControls

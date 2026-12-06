@@ -4,6 +4,8 @@
 
 The PS5's stereo game audio plays with a very short buffer to keep it in sync with the picture. If playback ever falls behind, it trims itself back to catch up.
 
+**Settings › Audio › Prioritize AirPods audio quality** favors stereo headphone playback and uses the device microphone for chat when Bluetooth headphones are connected. It buffers 40 ms of game audio when starting or recovering from an underrun over Bluetooth. Advanced stream stats show the active output profile, system sample rate and channel count.
+
 Audio comes back on its own after phone calls, Siri, and switching between AirPods, other headphones and the speaker.
 
 PlayStation 3D Audio (as on the PS Portal) isn't supported. The PS5 only offers plain stereo to Remote Play apps like iPlay5.

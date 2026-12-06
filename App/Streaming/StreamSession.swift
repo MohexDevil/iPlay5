@@ -8,6 +8,8 @@ struct StreamStats: Equatable {
 	var bitrateMbps: Double = 0
 	var width: Int32 = 0
 	var height: Int32 = 0
+	var renderedOutput: RenderedVideoOutput?
+	var audioOutput: String?
 	var decodeMs: Double = 0
 	/// Round trip measured while connecting
 	var rttMs: Double = 0
@@ -474,7 +476,7 @@ final class StreamSession {
 		input.onGyroAim = { [weak self] gyro, ts in self?.gyroAimed(gyro: gyro, timestamp: ts) }
 		if !controllerLent { input.start() }
 
-		audio.start(session: created, mic: settings.microphone)
+		audio.start(session: created, mic: settings.microphone, preferStereo: settings.airPodsQuality)
 		applyAudioMute()
 		micConsoleLive = nil
 		applyMicState()
@@ -698,10 +700,10 @@ final class StreamSession {
 			new.resolution != settings.resolution || new.fps != settings.fps || new.bitrateMbps != settings.bitrateMbps
 			|| new.effectiveCodec != settings.effectiveCodec || new.hdr != settings.hdr
 			|| new.takionV20 != settings.takionV20 || new.networkSmoothing != settings.networkSmoothing
-		let micChanged = new.microphone != settings.microphone
+		let micChanged = new.microphone != settings.microphone || new.airPodsQuality != settings.airPodsQuality
 		settings = new
 		if micChanged, handle != nil {
-			audio.setMic(new.microphone)
+			audio.setMic(new.microphone && !backgrounded, preferStereo: new.airPodsQuality)
 			applyMicState()
 		}
 		input.selectIsTouchpad = new.selectIsTouchpad
@@ -1181,6 +1183,8 @@ final class StreamSession {
 		s.lostFrames = Int(lostFrames)
 		s.hdrFrames = settings.hdr
 		s.controller = input.controllerName
+		s.renderedOutput = renderer?.output
+		if settings.statsMode == .advanced { s.audioOutput = audio.outputDescription }
 		s.displayHz = renderer?.displayHz ?? 0
 		if let renderer {
 			s.frameGenActive = frameGenerationActive

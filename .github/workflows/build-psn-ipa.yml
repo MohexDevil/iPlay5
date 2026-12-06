@@ -43,6 +43,11 @@ jobs:
       - name: Test PSN session start, registration, UDP discovery and media negotiation
         run: JSON_C_ROOT="$(brew --prefix json-c)" OPENSSL_ROOT="$(brew --prefix openssl@3)" scripts/test-psn-native.sh
 
+      - name: Test actual render resolution reporting
+        run: |
+          swiftc App/Models/RenderedVideoOutput.swift Tests/RenderedVideoOutput/main.swift -o "$RUNNER_TEMP/render-tests"
+          "$RUNNER_TEMP/render-tests"
+
       - name: Build PSN ChiakiKit
         env:
           SLICES: ios
@@ -81,6 +86,7 @@ jobs:
           grep -F 'PS5 start command attempt=' "$ipa_check/strings.txt"
           grep -F 'Console start confirmed (member and registration data)' "$ipa_check/strings.txt"
           grep -F 'Stream landscape request declined' "$ipa_check/strings.txt"
+          grep -F 'Prioritize AirPods audio quality' "$ipa_check/strings.txt"
           if grep -Fq 'Turn your phone sideways' "$ipa_check/strings.txt"; then exit 1; fi
           shasum -a 256 build/iPlay5.ipa
 

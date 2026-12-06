@@ -1102,7 +1102,7 @@ private struct StatsOverlay: View {
 		case .off:
 			EmptyView()
 		case .simple:
-			HStack(spacing: roomy ? 20 : 14) {
+			StatsFlow(spacing: roomy ? 20 : 14, lineSpacing: 2) {
 				ForEach(simpleItems) { cell($0, valueFirst: true) }
 			}
 			.font((roomy ? Font.footnote : .caption2).monospaced())
@@ -1134,8 +1134,10 @@ private struct StatsOverlay: View {
 	private var codec: String { "\(settings.effectiveCodec == .h265 ? "HEVC" : "H.264")\(settings.hdr ? " HDR" : "")" }
 
 	private var simpleItems: [Item] {
+		let resolution = stats.renderedOutput?.summary(sourceHeight: stats.height, requestedMetalFX: settings.upscaling.usesMetalFX)
+			?? (stats.height > 0 ? "\(stats.height)p" : "–")
 		var items = [
-			Item(label: "", value: stats.height > 0 ? "\(stats.height)p" : "–"),
+			Item(label: "", value: resolution),
 			Item(label: "fps", value: "\(Int(stats.fps))"),
 			Item(label: "Mbps", value: String(format: "%.1f", stats.bitrateMbps)),
 			Item(label: "ping", value: String(format: "%.0f ms", stats.rttMs), warn: stats.rttMs > 40),
@@ -1166,6 +1168,11 @@ private struct StatsOverlay: View {
 			Item(label: "dec", value: String(format: "%.1fms", stats.decodeMs)),
 		]
 		addCounter(&items, "lost/fail", stats.lostFrames, stats.failedFrames, warnIfNonZero: true)
+		if let output = stats.renderedOutput {
+			items.append(Item(label: "MetalFX", value: output.metalFX.map { "\($0.x)×\($0.y)" } ?? "off"))
+			items.append(Item(label: "output", value: "\(output.drawable.x)×\(output.drawable.y)"))
+		}
+		if let audio = stats.audioOutput { items.append(Item(label: "audio", value: audio)) }
 		if settings.takionV20, stats.takionVersion > 0 {
 			let declined = stats.takionVersion < 20
 			items.append(Item(label: "takion", value: "v\(stats.takionVersion)\(declined ? " v20 declined" : "")", warn: declined))

@@ -27,6 +27,9 @@ private struct RenderUniforms {
 /// enabled, so the PS5's PQ signal goes to the display untouched and iOS
 /// handles the tone mapping for the panel.
 final class MetalRenderer {
+	private var completedOutput: RenderedVideoOutput?
+	private var streamGeneration = 0
+	var output: RenderedVideoOutput? { lock.withLock { completedOutput } }
 	#if canImport(MetalFX)
 	static let supportsMetalFX = MTLCreateSystemDefaultDevice().map {
 		MTLFXSpatialScalerDescriptor.supportsDevice($0)
@@ -226,6 +229,8 @@ final class MetalRenderer {
 	/// A new connection: discard frames from the previous stream.
 	func resetSmoothing() {
 		lock.withLock {
+			streamGeneration &+= 1
+			completedOutput = nil
 			screenshotFrame = nil
 			return pacer
 		}?.reset()
@@ -354,6 +359,7 @@ final class MetalRenderer {
 		let hdr = hdrOutput
 		let mode = displayMode
 		let upscaling = self.upscaling
+		let streamGeneration = self.streamGeneration
 		let paused = self.paused
 		let frameGeneration = self.frameGeneration
 		let interval = frameInterval
@@ -484,10 +490,15 @@ final class MetalRenderer {
 			#endif
 		}
 
-		func drawFrame(luma: MTLTexture, chroma: MTLTexture, to texture: MTLTexture, in buffer: MTLCommandBuffer) {
+		@discardableResult
+		func drawFrame(luma: MTLTexture, chroma: MTLTexture, to texture: MTLTexture, in buffer: MTLCommandBuffer) -> RenderedVideoOutput? {
+			let drawable = SIMD2(texture.width, texture.height)
 			if useMetalFX, drawMetalFX(luma: luma, chroma: chroma, uniforms: uniforms, size: scaledSize,
-				downsample: to4K, to: texture, in: buffer) { return }
-			draw(luma: luma, chroma: chroma, uniforms: &uniforms, to: texture, in: buffer)
+				downsample: to4K, to: texture, in: buffer) {
+				return RenderedVideoOutput(metalFX: scaledSize, drawable: drawable)
+			}
+			guard draw(luma: luma, chroma: chroma, uniforms: &uniforms, to: texture, in: buffer) else { return nil }
+			return RenderedVideoOutput(metalFX: nil, drawable: drawable)
 		}
 
 		guard var commandBuffer = queue.makeCommandBuffer() else { return }
@@ -572,7 +583,14 @@ final class MetalRenderer {
 			commandBuffer.commit()
 			return
 		}
-		drawFrame(luma: lumaTex, chroma: chromaTex, to: drawable.texture, in: commandBuffer)
+		let output = drawFrame(luma: lumaTex, chroma: chromaTex, to: drawable.texture, in: commandBuffer)
+		commandBuffer.addCompletedHandler { [weak self] result in
+			guard let self else { return }
+			self.lock.withLock {
+				guard self.streamGeneration == streamGeneration else { return }
+				self.completedOutput = result.status == .completed ? output : nil
+			}
+		}
 		track(drawable, in: commandBuffer, captureSeq: realSeq, capture: capture)
 		#if targetEnvironment(simulator)
 		// The simulator has no paced presentation, so the real frame just follows the generated one

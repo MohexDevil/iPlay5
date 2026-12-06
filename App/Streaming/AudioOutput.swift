@@ -21,6 +21,8 @@ final class AudioOutput {
 	private let scratch: UnsafeMutablePointer<Int16>
 	private var observers: [NSObjectProtocol] = []
 	private var isMuted = false
+	private var preferStereo = false
+	private var selectedDeviceMic = false
 	/// Stopped for the background (see pauseOutput). Nothing restarts the engine until resumeOutput.
 	private var outputPaused = false
 
@@ -28,7 +30,7 @@ final class AudioOutput {
 	private var session: OpaquePointer?
 	private var primed = false
 	/// ~20 ms of audio before playback starts or resumes after an underrun
-	private let primeFrames = 960
+	private var primeFrames = 960
 	private static let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
 
 	/// The mic is captured (setting on and permission granted). Main thread.
@@ -74,8 +76,9 @@ final class AudioOutput {
 	}
 
 	/// mic: capture the phone's mic too (needs record permission, otherwise it stays off)
-	func start(session: OpaquePointer, mic: Bool) {
+	func start(session: OpaquePointer, mic: Bool, preferStereo: Bool) {
 		self.session = session
+		self.preferStereo = preferStereo
 		micEnabled = mic && AVAudioApplication.shared.recordPermission == .granted
 		activateAudioSession()
 
@@ -138,6 +141,7 @@ final class AudioOutput {
 			micSending = false
 		}
 		engine.stop()
+		releaseDeviceMic()
 		if micEnabled {
 			engine.inputNode.removeTap(onBus: 0)
 		}
@@ -181,14 +185,42 @@ final class AudioOutput {
 
 	/// Turns the mic on or off mid-stream. The audio session category changes, so the
 	/// engine starts over (a brief gap in the game audio).
-	func setMic(_ mic: Bool) {
+	func setMic(_ mic: Bool, preferStereo: Bool? = nil) {
 		guard let session else { return }
 		let wanted = mic && AVAudioApplication.shared.recordPermission == .granted
-		guard wanted != micEnabled else { return }
+		let quality = preferStereo ?? self.preferStereo
+		guard wanted != micEnabled || quality != self.preferStereo else { return }
+		let live = micLive
+		let paused = outputPaused
 		log.notice("Restarting audio: mic \(wanted ? "on" : "off", privacy: .public)")
 		stop()
 		engine = AVAudioEngine()
-		start(session: session, mic: mic)
+		start(session: session, mic: mic, preferStereo: quality)
+		micLive = wanted && live
+		if paused { pauseOutput() }
+	}
+
+	/// Report the negotiated route and format without including the accessory's name.
+	var outputDescription: String? {
+		let audio = AVAudioSession.sharedInstance()
+		guard engine.isRunning, let output = audio.currentRoute.outputs.first else { return nil }
+		let route: String
+		switch output.portType {
+		case .bluetoothA2DP: route = "BT stereo"
+		case .bluetoothHFP: route = "BT hands-free"
+		case .bluetoothLE: route = "BT LE"
+		case .builtInSpeaker, .builtInReceiver: route = "speaker"
+		case .headphones: route = "headphones"
+		default: route = "output"
+		}
+		return String(format: "%@ · %g kHz · %dch", route, audio.sampleRate / 1000, audio.outputNumberOfChannels)
+	}
+
+	private func releaseDeviceMic() {
+		let audio = AVAudioSession.sharedInstance()
+		guard selectedDeviceMic else { return }
+		selectedDeviceMic = false
+		if audio.preferredInput?.portType == .builtInMic { try? audio.setPreferredInput(nil) }
 	}
 
 	// MARK: - Mic
@@ -264,16 +296,31 @@ final class AudioOutput {
 				// using the phone's mic. On iOS 26, AirPods that support it record at full quality
 				// too, instead of dropping to the hands-free profile.
 				var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP]
-				if #available(iOS 26.0, *) {
+				if #available(iOS 26.0, *), !preferStereo {
 					options.insert(.bluetoothHighQualityRecording)
 				}
 				try audioSession.setCategory(.playAndRecord, mode: .default, options: options)
 			} else {
 				try audioSession.setCategory(.playback, mode: .default, options: [])
 			}
-			try audioSession.setPreferredSampleRate(48_000)
-			try audioSession.setPreferredIOBufferDuration(0.005)
+			// Hardware preferences are advisory. A refusal must not prevent activation.
+			try? audioSession.setPreferredSampleRate(48_000)
+			try? audioSession.setPreferredIOBufferDuration(0.005)
 			try audioSession.setActive(true)
+			let bluetooth = audioSession.currentRoute.outputs.contains {
+				[AVAudioSession.Port.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
+			}
+			// A larger reserve absorbs brief gaps on a wireless route on start or after an underrun.
+			primeFrames = preferStereo && bluetooth ? 1920 : 960
+			if preferStereo, bluetooth, micEnabled,
+				let input = audioSession.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+				if audioSession.preferredInput?.uid != input.uid {
+					try audioSession.setPreferredInput(input)
+					selectedDeviceMic = true
+				}
+			} else {
+				releaseDeviceMic()
+			}
 		} catch {
 			log.error("Audio session: \(error.localizedDescription, privacy: .public)")
 		}
@@ -283,8 +330,8 @@ final class AudioOutput {
 	private func restart(reason: String) {
 		guard let source, session != nil, !outputPaused, let format = Self.format else { return }
 		log.notice("Restarting audio: \(reason, privacy: .public)")
-		activateAudioSession()
 		engine.stop()
+		activateAudioSession()
 		engine.disconnectNodeOutput(source)
 		engine.connect(source, to: engine.mainMixerNode, format: format)
 		primed = false
@@ -306,7 +353,7 @@ final class AudioOutput {
 		let paused = outputPaused
 		stop()
 		engine = AVAudioEngine()
-		start(session: session, mic: mic)
+		start(session: session, mic: mic, preferStereo: preferStereo)
 		micLive = live
 		if paused { pauseOutput() }
 	}

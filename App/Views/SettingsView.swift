@@ -396,6 +396,11 @@ private struct AudioSettingsPage: View {
 	var body: some View {
 		Form {
 			Section {
+				Toggle("Prioritize AirPods audio quality", isOn: $settings.airPodsQuality)
+			} footer: {
+				Text("Keeps game audio in stereo on supported Bluetooth headphones. With voice chat enabled, the iPhone or iPad microphone handles your voice. Advanced stream stats show the active audio route.")
+			}
+			Section {
 				Toggle("Microphone", isOn: $settings.microphone)
 					.onChange(of: settings.microphone) { _, on in
 						guard on else { return }
