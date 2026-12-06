@@ -12,15 +12,60 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 	}
 }
 
-/// Owns the orientation request for the window presenting the stream.
-struct StreamOrientation: UIViewControllerRepresentable {
+/// The video surface and touch controls share the same coordinates, including when
+/// iPadOS keeps a full-screen window upright after declining a geometry request.
+struct LandscapeStream<Content: View>: View {
+	let size: CGSize
 	let playable: Bool
 	let active: Bool
 	let connected: Bool
+	let orientationChanged: () -> Void
+	let content: Content
+	@State private var turn: StreamOrientation.Turn?
+
+	init(size: CGSize, playable: Bool, active: Bool, connected: Bool,
+		orientationChanged: @escaping () -> Void = {}, @ViewBuilder content: () -> Content) {
+		self.size = size
+		self.playable = playable
+		self.active = active
+		self.connected = connected
+		self.orientationChanged = orientationChanged
+		self.content = content()
+	}
+
+	var body: some View {
+		let rotation = size.height > size.width ? turn : nil
+		content
+			.frame(width: rotation == nil ? nil : size.height, height: rotation == nil ? nil : size.width)
+			.rotationEffect(.degrees(rotation?.degrees ?? 0))
+			.frame(width: rotation == nil ? nil : size.width, height: rotation == nil ? nil : size.height)
+			.background {
+				StreamOrientation(playable: playable, active: active, connected: connected) { newTurn in
+					turn = newTurn
+					orientationChanged()
+				}
+				.allowsHitTesting(false)
+				.accessibilityHidden(true)
+			}
+	}
+}
+
+/// Owns the orientation request for the window presenting the stream.
+struct StreamOrientation: UIViewControllerRepresentable {
+	struct Turn: Equatable {
+		let orientation: UIInterfaceOrientation
+		let degrees: Double
+	}
+
+	let playable: Bool
+	let active: Bool
+	let connected: Bool
+	let onTurn: (Turn?) -> Void
 
 	func makeUIViewController(context: Context) -> Controller { Controller() }
 
 	func updateUIViewController(_ controller: Controller, context: Context) {
+		controller.onTurn = onTurn
 		controller.update(playable: playable, active: active, connected: connected)
 	}
 
@@ -36,8 +81,13 @@ struct StreamOrientation: UIViewControllerRepresentable {
 		private var playable = false
 		private var active = false
 		private var connected = false
+		private var landscapeDeclined = false
+		private var turn: Turn?
+		var onTurn: ((Turn?) -> Void)?
 
-		static var currentScene: UIWindowScene? { owner?.streamWindow?.windowScene }
+		static var playerOrientation: UIInterfaceOrientation? {
+			owner?.turn?.orientation ?? owner?.streamWindow?.windowScene?.interfaceOrientation
+		}
 
 		static func supportedOrientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
 			if let window, owner?.streamWindow === window, canRotateWindow(window) { return .landscape }
@@ -62,6 +112,17 @@ struct StreamOrientation: UIViewControllerRepresentable {
 			apply(retry: retry)
 		}
 
+		override func viewDidLoad() {
+			super.viewDidLoad()
+			NotificationCenter.default.addObserver(self, selector: #selector(deviceTurned),
+				name: UIDevice.orientationDidChangeNotification, object: nil)
+		}
+
+		@objc private func deviceTurned() {
+			guard landscapeDeclined, let window = streamWindow else { return }
+			updatePlayerTurn(in: window)
+		}
+
 		override func viewDidAppear(_ animated: Bool) {
 			super.viewDidAppear(animated)
 			appeared = true
@@ -80,25 +141,63 @@ struct StreamOrientation: UIViewControllerRepresentable {
 				return
 			}
 			guard active, scene.activationState == .foregroundActive else { return }
-			if streamWindow !== window || Self.owner !== self {
+			let acquiring = streamWindow !== window || Self.owner !== self
+			if acquiring {
 				streamWindow = window
 				originalOrientation = scene.interfaceOrientation
 				Self.owner = self
 				invalidateOrientations(in: window)
-			} else if !retry { return }
+			}
 
+			updatePlayerTurn(in: window)
+			guard acquiring || retry else { return }
 			guard !scene.interfaceOrientation.isLandscape else { return }
-			scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
+			scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { [weak self, weak window] error in
 				log.notice("Stream landscape request declined (UIKit code \((error as NSError).code, privacy: .public))")
+				guard let self, let window, Self.owner === self, self.streamWindow === window,
+					self.appeared, self.playable, self.active, Self.canRotateWindow(window),
+					window.traitCollection.userInterfaceIdiom == .pad else { return }
+				self.landscapeDeclined = true
+				self.updatePlayerTurn(in: window)
+			}
+		}
+
+		private func updatePlayerTurn(in window: UIWindow) {
+			guard landscapeDeclined, Self.canRotateWindow(window),
+				window.bounds.height > window.bounds.width,
+				let scene = window.windowScene, scene.interfaceOrientation.isPortrait else {
+				setTurn(nil)
+				return
+			}
+			let orientation: UIInterfaceOrientation
+			switch UIDevice.current.orientation {
+			case .landscapeLeft: orientation = .landscapeRight
+			case .landscapeRight: orientation = .landscapeLeft
+			default: orientation = turn?.orientation ?? .landscapeRight
+			}
+			let clockwise = (orientation == .landscapeRight) == (scene.interfaceOrientation == .portrait)
+			setTurn(Turn(orientation: orientation, degrees: clockwise ? 90 : -90))
+		}
+
+		private func setTurn(_ newTurn: Turn?) {
+			guard turn != newTurn else { return }
+			turn = newTurn
+			// UIKit also calls us during SwiftUI layout. Publish once that pass has ended.
+			DispatchQueue.main.async { [weak self] in
+				guard let self, self.appeared, self.turn == newTurn else { return }
+				self.onTurn?(newTurn)
 			}
 		}
 
 		func finish() {
 			appeared = false
+			onTurn = nil
 			releaseWindow(restore: true)
 		}
 
 		private func releaseWindow(restore: Bool) {
+			landscapeDeclined = false
+			setTurn(nil)
 			guard Self.owner === self, let window = streamWindow else { return }
 			let original = originalOrientation
 			Self.owner = nil
@@ -106,7 +205,8 @@ struct StreamOrientation: UIViewControllerRepresentable {
 			originalOrientation = .unknown
 			invalidateOrientations(in: window)
 			guard restore, original != .unknown, Self.canRotateWindow(window),
-				let scene = window.windowScene, scene.activationState == .foregroundActive else { return }
+				let scene = window.windowScene, scene.activationState == .foregroundActive,
+				scene.interfaceOrientation != original else { return }
 			let mask = UIInterfaceOrientationMask(rawValue: 1 << original.rawValue)
 			scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
 				log.notice("Menu orientation restore declined (UIKit code \((error as NSError).code, privacy: .public))")

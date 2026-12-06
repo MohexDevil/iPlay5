@@ -142,15 +142,11 @@ struct StreamView: View {
 
 	var body: some View {
 		GeometryReader { geo in
-			content
-				.onAppear { updateFolded(geo.size) }
-				.onChange(of: geo.size) { _, size in updateFolded(size) }
-		}
-		.background {
-			StreamOrientation(playable: windowSize != .zero && !folded, active: scenePhase == .active,
-				connected: session?.state == .streaming)
-				.allowsHitTesting(false)
-				.accessibilityHidden(true)
+			LandscapeStream(size: geo.size, playable: windowSize != .zero && !folded,
+				active: scenePhase == .active, connected: session?.state == .streaming,
+				orientationChanged: updateMotionOrientation) { content }
+			.onAppear { updateFolded(geo.size) }
+			.onChange(of: geo.size) { _, size in updateFolded(size) }
 		}
 		// Keep the software keyboard from changing fold detection and hiding the text box.
 		.ignoresSafeArea(.keyboard)
@@ -333,8 +329,14 @@ struct StreamView: View {
 
 	/// Used to map controller motion to the screen
 	private var interfaceOrientation: UIInterfaceOrientation? {
-		StreamOrientation.Controller.currentScene?.interfaceOrientation
+		StreamOrientation.Controller.playerOrientation
 			?? (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)?.interfaceOrientation
+	}
+
+	private func updateMotionOrientation() {
+		if let orientation = interfaceOrientation {
+			session?.input.interfaceOrientation = orientation
+		}
 	}
 
 	// MARK: - Lifecycle
@@ -407,9 +409,7 @@ struct StreamView: View {
 			return
 		}
 		session?.setPaused(isFolded || scenePhase != .active)
-		if let orientation = interfaceOrientation {
-			session?.input.interfaceOrientation = orientation
-		}
+		updateMotionOrientation()
 	}
 
 	// MARK: - Menu button (top-right hot corner)

@@ -39,7 +39,7 @@ In the stream menu:
 ## Screens you might see
 
 - **No controller connected:** turn on or pair a controller and the stream connects as soon as it's found, or choose **Use virtual controls**, **Connect without controls** or **Cancel**.
-- **Automatic landscape.** Opening a local or PSN stream requests landscape on iPhone and full-screen iPad. The connection starts even if the system keeps the window upright. Closing the stream restores the previous orientation. In Split View and Stage Manager, the picture fits the window.
+- **Automatic landscape.** Opening a local or PSN stream turns the player to landscape on iPhone and full-screen iPad. If iPadOS keeps a full-screen window upright, the picture and on-screen controls turn together inside it. Closing the stream returns to the previous menu orientation. Smaller iPad windows fit the player to the available space.
 - **Connection lost. Reconnecting…** and **Reconnecting with new settings…:** see [Reconnecting](connection.md#reconnecting).
 - **Disconnected:** **Reconnect** or **Close**.
 - **Open your phone to play** and **Paused:** iPhone Duo fold states, see [iPhone Duo](iphone-duo.md).

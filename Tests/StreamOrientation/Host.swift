@@ -19,16 +19,17 @@ struct OrientationTestHost: App {
 					}
 				}
 				.fullScreenCover(isPresented: $open) {
-					GeometryReader { stream in
-						VStack {
-							Text(stream.size.width > stream.size.height ? "Stream landscape" : "Stream portrait")
-							Button(connected ? "Simulate disconnect" : "Simulate connection") { connected.toggle() }
-							Button("Close stream") { open = false }
+					GeometryReader { window in
+						LandscapeStream(size: window.size, playable: true, active: true, connected: connected) {
+							GeometryReader { stream in
+								VStack {
+									Text(stream.size.width > stream.size.height ? "Stream landscape" : "Stream portrait")
+									Button(connected ? "Simulate disconnect" : "Simulate connection") { connected.toggle() }
+									Button("Close stream") { open = false }
+								}
+								.frame(maxWidth: .infinity, maxHeight: .infinity)
+							}
 						}
-					}
-					.background {
-						StreamOrientation(playable: true, active: true, connected: connected)
-							.allowsHitTesting(false)
 					}
 				}
 			}
