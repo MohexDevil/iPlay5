@@ -5,6 +5,8 @@ import UIKit
 
 struct StreamStats: Equatable {
 	var fps: Double = 0
+	/// Drawables actually presented (GPU completions on simulator only).
+	var presentedFPS: Double?
 	var bitrateMbps: Double = 0
 	var width: Int32 = 0
 	var height: Int32 = 0
@@ -121,6 +123,8 @@ final class StreamSession {
 	@ObservationIgnored private var statsTimer: Timer?
 	@ObservationIgnored private var lastDecoded = 0
 	@ObservationIgnored private var lastGenerated = 0
+	@ObservationIgnored private var lastPresented = 0
+	@ObservationIgnored private var lastPresentationSample = ProcessInfo.processInfo.systemUptime
 	@ObservationIgnored private var lastSkipped = 0
 	@ObservationIgnored private var lastRepeated = 0
 	@ObservationIgnored private var lostFrames: Int32 = 0
@@ -271,6 +275,8 @@ final class StreamSession {
 		renderer.resetSmoothing()
 		renderer.setPaused(paused)
 		lastGenerated = renderer.generatedFrames
+		lastPresented = renderer.presentedFrames
+		lastPresentationSample = ProcessInfo.processInfo.systemUptime
 		lastSkipped = renderer.skippedFrames
 		lastRepeated = renderer.repeatedFrames
 
@@ -1187,6 +1193,12 @@ final class StreamSession {
 		if settings.statsMode == .advanced { s.audioOutput = audio.outputDescription }
 		s.displayHz = renderer?.displayHz ?? 0
 		if let renderer {
+			let now = ProcessInfo.processInfo.systemUptime
+			let presented = renderer.presentedFrames
+			let elapsed = now - lastPresentationSample
+			if elapsed > 0 { s.presentedFPS = Double(max(0, presented - lastPresented)) / elapsed }
+			lastPresented = presented
+			lastPresentationSample = now
 			s.frameGenActive = frameGenerationActive
 			s.generatedFPS = renderer.generatedFrames - lastGenerated
 			s.skippedFrames = renderer.skippedFrames - lastSkipped
