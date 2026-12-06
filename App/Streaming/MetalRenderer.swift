@@ -120,7 +120,8 @@ final class MetalRenderer {
 	private var realFrames = 0
 
 	/// Frames presented (stats)
-	private(set) var presentedFrames = 0
+	private var presentedCount = 0
+	var presentedFrames: Int { lock.withLock { presentedCount } }
 	/// Frames made by frame generation, and skipped because we were behind (stats)
 	private(set) var generatedFrames = 0
 	private(set) var skippedFrames = 0
@@ -544,7 +545,17 @@ final class MetalRenderer {
 					commandBuffer.commit()
 					guard let drawBuffer = queue.makeCommandBuffer() else { return }
 					commandBuffer = drawBuffer
-					drawFrame(luma: outLuma, chroma: outChroma, to: drawable.texture, in: commandBuffer)
+					// Preserve the 4K pass for real frames; under queue pressure, use
+					// the cheaper sharp draw for the generated frame to reduce latency.
+					if to4K && (inFlight > 0 || generateMs > gap * 350) {
+						var fastUniforms = uniforms
+						fastUniforms.bicubic = 1
+						if !draw(luma: outLuma, chroma: outChroma, uniforms: &fastUniforms, to: drawable.texture, in: commandBuffer) {
+							drawFrame(luma: outLuma, chroma: outChroma, to: drawable.texture, in: commandBuffer)
+						}
+					} else {
+						drawFrame(luma: outLuma, chroma: outChroma, to: drawable.texture, in: commandBuffer)
+					}
 					let seq = capture?.reserve(.generated, pair: realFrames)
 					if let seq { capturedGenerated = (seq, outLuma, outChroma) }
 					track(drawable, in: commandBuffer, captureSeq: seq, capture: capture)
@@ -610,7 +621,6 @@ final class MetalRenderer {
 			screenshotFrame = ScreenshotFrame(luma: luma, chroma: chroma, uniforms: uniforms,
 				size: CGSize(width: drawable.texture.width, height: drawable.texture.height))
 		}
-		presentedFrames += 1
 	}
 
 	/// Tracks whether recent stream frames looked like repeats, and turns repeat
@@ -809,17 +819,23 @@ final class MetalRenderer {
 		#if targetEnvironment(simulator)
 		// No presented handlers on the simulator: treat the GPU finishing as the frame being shown
 		_ = drawable
-		commandBuffer.addCompletedHandler { [weak self] _ in
+		commandBuffer.addCompletedHandler { [weak self] result in
 			if let captureSeq, let capture { capture.presented(seq: captureSeq, at: CACurrentMediaTime()) }
 			guard let self else { return }
-			self.lock.withLock { self.inFlight -= 1 }
+			self.lock.withLock {
+				self.inFlight -= 1
+				if result.status == .completed { self.presentedCount += 1 }
+			}
 		}
 		#else
 		_ = commandBuffer
 		drawable.addPresentedHandler { [weak self] shown in
 			if let captureSeq, let capture { capture.presented(seq: captureSeq, at: shown.presentedTime) }
 			guard let self else { return }
-			self.lock.withLock { self.inFlight -= 1 }
+			self.lock.withLock {
+				self.inFlight -= 1
+				if shown.presentedTime > 0 { self.presentedCount += 1 }
+			}
 		}
 		#endif
 	}
@@ -927,7 +943,7 @@ final class StreamMetalView: UIView {
 		let maxFPS = Float(window.screen.maximumFramesPerSecond)
 		guard maxFPS > 60 else { return }
 		let link = CADisplayLink(target: self, selector: #selector(displayTick))
-		link.preferredFrameRateRange = CAFrameRateRange(minimum: min(80, maxFPS), maximum: maxFPS, preferred: maxFPS)
+		link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
 		link.add(to: .main, forMode: .common)
 		displayLink = link
 		log.notice("Requesting \(Int(maxFPS)) Hz while streaming")
