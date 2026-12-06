@@ -4,7 +4,7 @@
 
 The PS5's stereo game audio plays with a very short buffer to keep it in sync with the picture. If playback ever falls behind, it trims itself back to catch up.
 
-**Settings › Audio › Prioritize AirPods audio quality** favors stereo headphone playback and uses the device microphone for chat when Bluetooth headphones are connected. It buffers 40 ms of game audio when starting or recovering from an underrun over Bluetooth. Advanced stream stats show the active output profile, system sample rate and channel count.
+**Settings › Audio › Smart gaming audio** (on by default for new settings) favors stereo headphone playback and uses the device microphone for chat when possible. On Bluetooth, it starts with a 30 ms reserve and raises it to at most 40 ms after an underrun. Advanced stream stats show the active output profile, sample rate, channel count and system-reported output latency (not end-to-end latency).
 
 Audio comes back on its own after phone calls, Siri, and switching between AirPods, other headphones and the speaker.
 
