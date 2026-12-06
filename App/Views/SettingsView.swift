@@ -20,6 +20,14 @@ struct StreamSettingsForm: View {
 		VideoSettingsSection(settings: $settings, customConsoleName: customConsoleName, bitrateTitle: bitrateTitle)
 
 		Section {
+			Picker("Latency profile", selection: $settings.latencyProfile) {
+				ForEach(LatencyProfile.allCases) { Text($0.label).tag($0) }
+			}
+		} footer: {
+			Text("Smart limits queued frames and skips interpolation under pressure. Ultra Low disables interpolation and network smoothing, and uses sharp scaling without overwriting saved picture settings. Ultra Quality retains the previous rendering path. Network changes may reconnect.")
+		}
+
+		Section {
 			Toggle("Auto bitrate", isOn: $settings.autoBitrate)
 			if settings.autoBitrate && !bitrateMemory.entries.isEmpty {
 				Button("Forget learned bitrates", role: .destructive) { bitrateMemory.forgetAll() }
@@ -195,6 +203,7 @@ private struct DisplaySettingsPage: View {
 					Toggle("120 Hz screen", isOn: $settings.highRefreshDisplay)
 				}
 				Toggle("Frame generation", isOn: $settings.frameGeneration)
+					.disabled(!settings.latencyProfile.allowsInterpolation)
 			} header: {
 				Text("Smoothness")
 			} footer: {

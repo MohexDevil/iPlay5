@@ -61,3 +61,10 @@ Settings › Display › Stats. Off by default.
 - **Advanced:** adds codec, decode time, screen refresh rate, lost frames, Takion version, frame generation and network smoothing detail, and the connected controller.
 
 Stats sit in the black bar above the picture when there is one, or float over the top of it. They stay clear of the corner shortcuts and appear once the corner hints fade.
+
+
+## Latency profiles (Build 10)
+
+**Smart Performance** (default) keeps selected picture settings, skips interpolation when a drawable is pending and skips decoded pictures if the active render queue reaches two. **Ultra Low Latency** uses sharp scaling, no interpolation or network smoothing and limits the active queue to one. **Ultra Quality** retains the previous rendering behavior. Saved picture and network preferences are not overwritten. Debug frame capture is exempt from decoded-picture dropping. A stale presentation counter alone cannot block new frames. Skips may reduce visible FPS, particularly on a busy 60 Hz screen.
+
+Advanced stats show the presentation/GPU queue depths, cumulative latency-related picture drops, latest real-frame GPU time and render-to-presentation time (GPU completion on simulator). These measurements exclude network and game processing and are not controller-to-photon latency. Real-device testing is required to quantify the benefit.

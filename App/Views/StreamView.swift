@@ -516,7 +516,7 @@ struct StreamView: View {
 
 	private func activateFrameGenerationShortcut(_ session: StreamSession, pinned: Bool = false) {
 		// The stream picks the change up from onChange(of: effectiveSettings)
-		if pinned || showFGButton {
+		if (pinned || showFGButton) && session.settings.latencyProfile.allowsInterpolation {
 			settingsStore.settings.frameGeneration.toggle()
 		}
 		revealFGButton()
@@ -532,7 +532,7 @@ struct StreamView: View {
 	/// The UIKit touch router handles the rest of the original hotspot in virtual mode,
 	/// so a fixed gameplay button can claim a touch first.
 	private func frameGenButton(_ session: StreamSession, compact: Bool, pinned: Bool = false) -> some View {
-		let on = settingsStore.settings.frameGeneration
+		let on = settingsStore.settings.frameGeneration && session.settings.latencyProfile.allowsInterpolation
 		let visible = pinned || showFGButton
 		let (text, colour): (String, Color) = on ? ("FG on", .green.opacity(0.85)) : ("FG off", .black.opacity(0.45))
 		let badge = Text(text)
@@ -1134,7 +1134,7 @@ private struct StatsOverlay: View {
 	private var codec: String { "\(settings.effectiveCodec == .h265 ? "HEVC" : "H.264")\(settings.hdr ? " HDR" : "")" }
 
 	private var simpleItems: [Item] {
-		let resolution = stats.renderedOutput?.summary(sourceHeight: stats.height, requestedMetalFX: settings.upscaling.usesMetalFX)
+		let resolution = stats.renderedOutput?.summary(sourceHeight: stats.height, requestedMetalFX: settings.effectiveUpscaling.usesMetalFX)
 			?? (stats.height > 0 ? "\(stats.height)p" : "–")
 		var items = [
 			Item(label: "", value: resolution),
@@ -1168,6 +1168,10 @@ private struct StatsOverlay: View {
 			Item(label: "loss", value: String(format: "%.1f%%", lossPercent), warn: lossPercent >= 1),
 			Item(label: "dec", value: String(format: "%.1fms", stats.decodeMs)),
 		]
+		items.append(Item(label: "screen/GPU queue", value: "\(stats.renderQueueDepth)/\(stats.gpuQueueDepth)"))
+		items.append(Item(label: "latency drops", value: "\(stats.latencyDrops)"))
+		if let ms = stats.renderToScreenMs { items.append(Item(label: "render→display", value: String(format: "%.1fms", ms))) }
+		if let ms = stats.renderGPUMs { items.append(Item(label: "GPU", value: String(format: "%.1fms", ms))) }
 		addCounter(&items, "lost/fail", stats.lostFrames, stats.failedFrames, warnIfNonZero: true)
 		if let output = stats.renderedOutput {
 			items.append(Item(label: "MetalFX", value: output.metalFX.map { "\($0.x)×\($0.y)" } ?? "off"))
@@ -1185,7 +1189,7 @@ private struct StatsOverlay: View {
 				items.append(Item(label: "FG", value: fg))
 				addCounter(&items, "skip/rep", stats.skippedFrames, stats.repeatedFrames)
 			} else {
-				items.append(Item(label: "FG", value: "off (screen too slow)", warn: true))
+				items.append(Item(label: "FG", value: settings.latencyProfile == .ultraLow ? "off (low latency)" : "off (screen too slow)", warn: true))
 			}
 		}
 		if let s = stats.smoothing {

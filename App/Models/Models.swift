@@ -275,6 +275,9 @@ struct StreamSettings: Codable, Equatable {
 	var hdr: Bool = false
 	var displayMode: DisplayMode = .fit
 	var upscaling: UpscalingMode = .sharp
+	var latencyProfile: LatencyProfile = .smart
+	var effectiveUpscaling: UpscalingMode { latencyProfile == .ultraLow ? .sharp : upscaling }
+	var effectiveNetworkSmoothing: Bool { networkSmoothing && latencyProfile.allowsNetworkSmoothing }
 	var statsMode: StatsMode = .off
 	/// Phone gyro for virtual controls and controllers without motion sensors (e.g. Backbone)
 	var phoneMotion: Bool = true
@@ -379,6 +382,7 @@ struct StreamSettings: Codable, Equatable {
 		autoBitrate = try c.decodeIfPresent(Bool.self, forKey: .autoBitrate) ?? d.autoBitrate
 		codec = try c.decodeIfPresent(VideoCodecChoice.self, forKey: .codec) ?? d.codec
 		hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr) ?? d.hdr
+		latencyProfile = (try? c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile)) ?? d.latencyProfile
 		displayMode = try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? d.displayMode
 		let legacy = try decoder.container(keyedBy: LegacyKeys.self)
 		if let mode = try? c.decodeIfPresent(UpscalingMode.self, forKey: .upscaling) {

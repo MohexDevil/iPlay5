@@ -7,6 +7,11 @@ struct StreamStats: Equatable {
 	var fps: Double = 0
 	/// Drawables actually presented (GPU completions on simulator only).
 	var presentedFPS: Double?
+	var renderQueueDepth = 0
+	var gpuQueueDepth = 0
+	var latencyDrops = 0
+	var renderToScreenMs: Double?
+	var renderGPUMs: Double?
 	var bitrateMbps: Double = 0
 	var width: Int32 = 0
 	var height: Int32 = 0
@@ -295,7 +300,7 @@ final class StreamSession {
 		config.packet_loss_max = 0.05
 		config.verbose_log = false
 		config.enable_takion_v20 = settings.takionV20
-		config.network_smoothing = settings.networkSmoothing
+		config.network_smoothing = settings.effectiveNetworkSmoothing
 		withUnsafeMutableBytes(of: &config.regist_key) { _ = console.registKey.prefix(16).copyBytes(to: $0) }
 		withUnsafeMutableBytes(of: &config.rp_key) { _ = console.rpKey.prefix(16).copyBytes(to: $0) }
 
@@ -705,7 +710,7 @@ final class StreamSession {
 		let needsReconnect =
 			new.resolution != settings.resolution || new.fps != settings.fps || new.bitrateMbps != settings.bitrateMbps
 			|| new.effectiveCodec != settings.effectiveCodec || new.hdr != settings.hdr
-			|| new.takionV20 != settings.takionV20 || new.networkSmoothing != settings.networkSmoothing
+			|| new.takionV20 != settings.takionV20 || new.effectiveNetworkSmoothing != settings.effectiveNetworkSmoothing
 		let micChanged = new.microphone != settings.microphone || new.airPodsQuality != settings.airPodsQuality
 		settings = new
 		if micChanged, handle != nil {
@@ -735,16 +740,17 @@ final class StreamSession {
 	/// Frame generation needs a screen that can show twice the stream's frame rate
 	private var frameGenerationActive: Bool {
 		let screenHz = settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60
-		return settings.frameGeneration && settings.fps * 2 <= screenHz
+		return settings.frameGeneration && settings.latencyProfile.allowsInterpolation && settings.fps * 2 <= screenHz
 	}
 
 	private func configureRenderer() {
 		renderer?.configure(
-			hdr: settings.hdr, displayMode: settings.displayMode, upscaling: settings.upscaling,
+			hdr: settings.hdr, displayMode: settings.displayMode, upscaling: settings.effectiveUpscaling,
 			frameGeneration: frameGenerationActive, fps: settings.fps,
 			frameCapture: settings.frameCapture,
-			smoothing: settings.networkSmoothing,
-			screenHz: settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60)
+			smoothing: settings.effectiveNetworkSmoothing,
+			screenHz: settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60,
+			latencyProfile: settings.latencyProfile)
 	}
 
 	/// Debug: saves the last few seconds of frames (see FrameCapture)
@@ -1165,7 +1171,7 @@ final class StreamSession {
 			s.rttMs = ck_session_rtt_ms(handle)
 			s.packetLoss = ck_session_packet_loss(handle)
 			s.takionVersion = Int(ck_session_takion_version(handle))
-			if settings.networkSmoothing {
+			if settings.effectiveNetworkSmoothing {
 				var net = CKNetStats()
 				ck_session_net_stats(handle, &net)
 				var smoothing = SmoothingStats()
@@ -1195,6 +1201,12 @@ final class StreamSession {
 		if let renderer {
 			let now = ProcessInfo.processInfo.systemUptime
 			let presented = renderer.presentedFrames
+			let latency = renderer.latencyStats
+			s.renderQueueDepth = latency.queued
+			s.gpuQueueDepth = latency.gpuQueued
+			s.latencyDrops = latency.dropped
+			s.renderToScreenMs = latency.renderMs
+			s.renderGPUMs = latency.gpuMs
 			let elapsed = now - lastPresentationSample
 			if elapsed > 0 { s.presentedFPS = Double(max(0, presented - lastPresented)) / elapsed }
 			lastPresented = presented

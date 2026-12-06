@@ -9,3 +9,23 @@ precondition(direct.summary(sourceHeight: 720, requestedMetalFX: false) == "720p
 let spatial = RenderedVideoOutput(metalFX: SIMD2(2560, 1440), drawable: phone)
 precondition(spatial.summary(sourceHeight: 720, requestedMetalFX: true) == "720p → 1440p FX")
 print("Verified 4K intermediate, native output, spatial scaling and MetalFX fallback.")
+
+
+let smart = LatencyProfile.smart
+let ultra = LatencyProfile.ultraLow
+let quality = LatencyProfile.quality
+precondition(smart.allowsGeneratedFrame(inFlight: 0))
+precondition(!smart.allowsGeneratedFrame(inFlight: 1))
+precondition(!smart.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false))
+precondition(smart.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 2, recentPresentation: true, capturing: false))
+precondition(smart.shouldDropDecodedFrame(gpuPending: 2, presentationPending: 0, recentPresentation: false, capturing: false))
+precondition(!smart.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 3, recentPresentation: false, capturing: false))
+precondition(!smart.shouldDropDecodedFrame(gpuPending: 3, presentationPending: 3, recentPresentation: true, capturing: true))
+precondition(!ultra.allowsInterpolation && !ultra.allowsNetworkSmoothing)
+precondition(!ultra.allowsGeneratedFrame(inFlight: 0))
+precondition(ultra.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: false, capturing: false))
+precondition(!ultra.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 1, recentPresentation: false, capturing: false))
+precondition(!quality.shouldDropDecodedFrame(gpuPending: 3, presentationPending: 3, recentPresentation: true, capturing: false))
+precondition(quality.allowsGeneratedFrame(inFlight: 1))
+precondition(!quality.allowsGeneratedFrame(inFlight: 2))
+print("Verified latency policy, queue thresholds, stale presentation recovery and frame capture behavior.")

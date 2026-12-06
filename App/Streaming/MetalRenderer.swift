@@ -84,6 +84,15 @@ final class MetalRenderer {
 
 	// Frame generation
 	private var frameGeneration = false
+	private var latencyProfile: LatencyProfile = .smart
+	private var gpuPending = 0
+	private var latencyDrops = 0
+	private var lastPresentationAt: CFTimeInterval = 0
+	private var lastRenderToScreenMs: Double?
+	private var lastRealGPUMs: Double?
+	var latencyStats: (queued: Int, gpuQueued: Int, dropped: Int, renderMs: Double?, gpuMs: Double?) {
+		lock.withLock { (inFlight, gpuPending, latencyDrops, lastRenderToScreenMs, lastRealGPUMs) }
+	}
 	private var frameInterval: CFTimeInterval = 1.0 / 60
 	/// Video thread only
 	private let frameGenerator: FrameGenerator?
@@ -186,7 +195,7 @@ final class MetalRenderer {
 	/// Frame generation should only be on when the screen can show twice `fps`
 	func configure(
 		hdr: Bool, displayMode: DisplayMode, upscaling: UpscalingMode, frameGeneration: Bool, fps: Int, frameCapture: Bool,
-		smoothing: Bool, screenHz: Int
+		smoothing: Bool, screenHz: Int, latencyProfile: LatencyProfile = .smart
 	) {
 		let pacer = lock.withLock { () -> FramePacer? in
 			if smoothing, self.pacer == nil {
@@ -206,6 +215,7 @@ final class MetalRenderer {
 			self.displayMode = displayMode
 			self.upscaling = upscaling
 			self.frameGeneration = frameGeneration
+			self.latencyProfile = latencyProfile
 			self.frameInterval = 1.0 / Double(max(fps, 1))
 			if frameCapture, capture == nil {
 				capture = FrameCapture(device: device)
@@ -232,6 +242,10 @@ final class MetalRenderer {
 		lock.withLock {
 			streamGeneration &+= 1
 			completedOutput = nil
+			latencyDrops = 0
+			lastPresentationAt = 0
+			lastRenderToScreenMs = nil
+			lastRealGPUMs = nil
 			screenshotFrame = nil
 			return pacer
 		}?.reset()
@@ -354,6 +368,7 @@ final class MetalRenderer {
 
 	/// Call with `renderLock` held
 	private func render(_ pixelBuffer: CVPixelBuffer) {
+		let renderStartedAt = CACurrentMediaTime()
 		lock.lock()
 		let layer = self.layer
 		let target = drawableSize
@@ -365,6 +380,9 @@ final class MetalRenderer {
 		let frameGeneration = self.frameGeneration
 		let interval = frameInterval
 		let inFlight = self.inFlight
+		let latencyProfile = self.latencyProfile
+		let gpuPending = self.gpuPending
+		let recentPresentation = lastPresentationAt > 0 && renderStartedAt - lastPresentationAt < 0.1
 		let generateMs = self.generateMs
 		let capture = self.capture
 		lock.unlock()
@@ -391,6 +409,13 @@ final class MetalRenderer {
 			capture.frameStart(generator: name, streamFps: Int((1 / interval).rounded()))
 		}
 		guard !paused, let layer, target.width > 0, target.height > 0, let cache = textureCache else { return }
+		// Drop a decoded picture rather than waiting behind stale pictures. Never drop compressed reference frames.
+		if latencyProfile.shouldDropDecodedFrame(gpuPending: gpuPending, presentationPending: inFlight,
+			recentPresentation: recentPresentation, capturing: capture != nil) {
+			lock.withLock { latencyDrops += 1 }
+			lostSinceNew = true
+			return
+		}
 
 		let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
 		let tenBit = pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
@@ -521,12 +546,11 @@ final class MetalRenderer {
 				if generator.adapt(generateMs: generateMs, interval: gap) {
 					lock.withLock { self.generateMs = 0 }
 				}
-				// Two or more still waiting for the screen: we're behind, so show
-				// only the real frame rather than queue up more delay
+				// Under queue pressure, show only the real frame according to the selected latency profile.
 				if discontinuity {
 					gapFrames += 1
 					capture?.note(.gap, pair: realFrames)
-				} else if inFlight >= 2 {
+				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight) {
 					skippedFrames += 1
 					capture?.note(.skipped, pair: realFrames)
 				} else if let drawable = layer.nextDrawable(), let outLuma = generator.outLuma,
@@ -600,9 +624,12 @@ final class MetalRenderer {
 			self.lock.withLock {
 				guard self.streamGeneration == streamGeneration else { return }
 				self.completedOutput = result.status == .completed ? output : nil
+				let ms = (result.gpuEndTime - result.gpuStartTime) * 1000
+				if result.status == .completed, ms > 0 { self.lastRealGPUMs = ms }
 			}
 		}
-		track(drawable, in: commandBuffer, captureSeq: realSeq, capture: capture)
+		track(drawable, in: commandBuffer, captureSeq: realSeq, capture: capture,
+			renderStartedAt: renderStartedAt, renderGeneration: streamGeneration)
 		#if targetEnvironment(simulator)
 		// The simulator has no paced presentation, so the real frame just follows the generated one
 		commandBuffer.present(drawable)
@@ -813,9 +840,14 @@ final class MetalRenderer {
 	/// Call before committing `commandBuffer`.
 	private func track(
 		_ drawable: CAMetalDrawable, in commandBuffer: MTLCommandBuffer, captureSeq: Int? = nil,
-		capture: FrameCapture? = nil
+		capture: FrameCapture? = nil, renderStartedAt: CFTimeInterval? = nil,
+		renderGeneration: Int? = nil
 	) {
-		lock.withLock { inFlight += 1 }
+		lock.withLock { inFlight += 1; gpuPending += 1 }
+		commandBuffer.addCompletedHandler { [weak self] _ in
+			guard let self else { return }
+			self.lock.withLock { self.gpuPending -= 1 }
+		}
 		#if targetEnvironment(simulator)
 		// No presented handlers on the simulator: treat the GPU finishing as the frame being shown
 		_ = drawable
@@ -824,7 +856,13 @@ final class MetalRenderer {
 			guard let self else { return }
 			self.lock.withLock {
 				self.inFlight -= 1
-				if result.status == .completed { self.presentedCount += 1 }
+				if result.status == .completed {
+					self.presentedCount += 1
+					self.lastPresentationAt = CACurrentMediaTime()
+					if let renderStartedAt, renderGeneration == self.streamGeneration {
+						self.lastRenderToScreenMs = max(0, (self.lastPresentationAt - renderStartedAt) * 1000)
+					}
+				}
 			}
 		}
 		#else
@@ -834,7 +872,13 @@ final class MetalRenderer {
 			guard let self else { return }
 			self.lock.withLock {
 				self.inFlight -= 1
-				if shown.presentedTime > 0 { self.presentedCount += 1 }
+				if shown.presentedTime > 0 {
+					self.presentedCount += 1
+					self.lastPresentationAt = CACurrentMediaTime()
+					if let renderStartedAt, renderGeneration == self.streamGeneration {
+						self.lastRenderToScreenMs = max(0, (shown.presentedTime - renderStartedAt) * 1000)
+					}
+				}
 			}
 		}
 		#endif
