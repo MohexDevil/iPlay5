@@ -31,6 +31,7 @@ final class AudioOutput {
 	private var primed = false
 	/// ~20 ms of audio before playback starts or resumes after an underrun
 	private var primeFrames = 960
+	private var basePrimeFrames = 960
 	private static let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
 
 	/// The mic is captured (setting on and permission granted). Main thread.
@@ -115,7 +116,11 @@ final class AudioOutput {
 					left[done + i] = Float(self.scratch[i * 2]) / 32768
 					right[done + i] = Float(self.scratch[i * 2 + 1]) / 32768
 				}
-				if got < chunk { self.primed = false }
+				if got < chunk {
+					self.primed = false
+					// Only raise the reserve after a real underrun. Bound the added delay.
+					self.primeFrames = self.basePrimeFrames > 960 ? min(1920, self.primeFrames + 480) : self.basePrimeFrames
+				}
 				done += chunk
 			}
 			return noErr
@@ -213,7 +218,7 @@ final class AudioOutput {
 		case .headphones: route = "headphones"
 		default: route = "output"
 		}
-		return String(format: "%@ · %g kHz · %dch", route, audio.sampleRate / 1000, audio.outputNumberOfChannels)
+		return String(format: "%@ · %g kHz · %dch · %.0f ms output", route, audio.sampleRate / 1000, audio.outputNumberOfChannels, audio.outputLatency * 1000)
 	}
 
 	private func releaseDeviceMic() {
@@ -311,7 +316,10 @@ final class AudioOutput {
 				[AVAudioSession.Port.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
 			}
 			// A larger reserve absorbs brief gaps on a wireless route on start or after an underrun.
-			primeFrames = preferStereo && bluetooth ? 1920 : 960
+			// 30 ms initially on Bluetooth, up to 40 ms after an underrun.
+			// Wired headphones and speakers keep the existing 20 ms reserve.
+			basePrimeFrames = preferStereo && bluetooth ? 1440 : 960
+			primeFrames = basePrimeFrames
 			if preferStereo, bluetooth, micEnabled,
 				let input = audioSession.availableInputs?.first(where: { $0.portType == .builtInMic }) {
 				if audioSession.preferredInput?.uid != input.uid {
