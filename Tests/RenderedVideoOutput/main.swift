@@ -29,3 +29,17 @@ precondition(!quality.shouldDropDecodedFrame(gpuPending: 3, presentationPending:
 precondition(quality.allowsGeneratedFrame(inFlight: 1))
 precondition(!quality.allowsGeneratedFrame(inFlight: 2))
 print("Verified latency policy, queue thresholds, stale presentation recovery and frame capture behavior.")
+
+let fixed = LatencyProfile.qualityLowLatency
+precondition(fixed.locks4K && fixed.allowsInterpolation && !fixed.allowsNetworkSmoothing)
+precondition(!smart.locks4K && !ultra.locks4K && !quality.locks4K)
+precondition(!fixed.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 0, recentPresentation: true, capturing: false))
+precondition(fixed.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: true, capturing: false))
+precondition(!fixed.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
+precondition(fixed.shouldDropDecodedFrame(gpuPending: 2, presentationPending: 0, recentPresentation: true, capturing: false, interpolating: true))
+precondition(!fixed.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 2, recentPresentation: false, capturing: false))
+precondition(!fixed.shouldDropDecodedFrame(gpuPending: 3, presentationPending: 3, recentPresentation: true, capturing: true))
+precondition(fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 0))
+precondition(!fixed.allowsGeneratedFrame(inFlight: 1, gpuPending: 0))
+precondition(!fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
+print("Verified fixed 4K low-latency policy and interpolation queue limits.")

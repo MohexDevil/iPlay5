@@ -411,7 +411,7 @@ final class MetalRenderer {
 		guard !paused, let layer, target.width > 0, target.height > 0, let cache = textureCache else { return }
 		// Drop a decoded picture rather than waiting behind stale pictures. Never drop compressed reference frames.
 		if latencyProfile.shouldDropDecodedFrame(gpuPending: gpuPending, presentationPending: inFlight,
-			recentPresentation: recentPresentation, capturing: capture != nil) {
+			recentPresentation: recentPresentation, capturing: capture != nil, interpolating: generator != nil) {
 			lock.withLock { latencyDrops += 1 }
 			lostSinceNew = true
 			return
@@ -550,7 +550,7 @@ final class MetalRenderer {
 				if discontinuity {
 					gapFrames += 1
 					capture?.note(.gap, pair: realFrames)
-				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight) {
+				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending) {
 					skippedFrames += 1
 					capture?.note(.skipped, pair: realFrames)
 				} else if let drawable = layer.nextDrawable(), let outLuma = generator.outLuma,
@@ -571,7 +571,7 @@ final class MetalRenderer {
 					commandBuffer = drawBuffer
 					// Preserve the 4K pass for real frames; under queue pressure, use
 					// the cheaper sharp draw for the generated frame to reduce latency.
-					if to4K && (inFlight > 0 || generateMs > gap * 350) {
+					if to4K && !latencyProfile.locks4K && (inFlight > 0 || generateMs > gap * 350) {
 						var fastUniforms = uniforms
 						fastUniforms.bicubic = 1
 						if !draw(luma: outLuma, chroma: outChroma, uniforms: &fastUniforms, to: drawable.texture, in: commandBuffer) {

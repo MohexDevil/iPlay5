@@ -24,7 +24,7 @@ struct StreamSettingsForm: View {
 				ForEach(LatencyProfile.allCases) { Text($0.label).tag($0) }
 			}
 		} footer: {
-			Text("Smart limits queued frames and skips interpolation under pressure. Ultra Low disables interpolation and network smoothing, and uses sharp scaling without overwriting saved picture settings. Ultra Quality retains the previous rendering path. Network changes may reconnect.")
+			Text("4K Low Latency keeps MetalFX 4K on supported devices, limits queued pictures, and disables extra network smoothing. Frame generation remains optional and adds about half a frame of delay. Smart, Ultra Low and Ultra Quality are still available. Network changes may reconnect.")
 		}
 
 		Section {
@@ -67,7 +67,7 @@ private extension StreamSettings {
 	}
 
 	var displaySummary: String {
-		let upscaling = upscaling.usesMetalFX && !MetalRenderer.supportsMetalFX ? UpscalingMode.sharp : upscaling
+		let upscaling = effectiveUpscaling.usesMetalFX && !MetalRenderer.supportsMetalFX ? UpscalingMode.sharp : effectiveUpscaling
 		let hasHighRefresh = UIScreen.main.maximumFramesPerSecond > 60
 		return Self.summary([
 			displayMode.label,
@@ -172,7 +172,7 @@ private struct DisplaySettingsPage: View {
 
 	private var upscalingSelection: Binding<UpscalingMode> {
 		Binding(
-			get: { settings.upscaling.usesMetalFX && !MetalRenderer.supportsMetalFX ? .sharp : settings.upscaling },
+			get: { settings.effectiveUpscaling.usesMetalFX && !MetalRenderer.supportsMetalFX ? .sharp : settings.effectiveUpscaling },
 			set: { settings.upscaling = $0 })
 	}
 
@@ -192,7 +192,11 @@ private struct DisplaySettingsPage: View {
 						Text($0.label).tag($0)
 					}
 				}
+				.disabled(settings.latencyProfile.locks4K)
 			} footer: {
+				if settings.latencyProfile.locks4K {
+					Text(MetalRenderer.supportsMetalFX ? "4K Low Latency fixes the upscaling at MetalFX 4K." : "MetalFX is unavailable on this device. Using Sharp.")
+				}
 				if MetalRenderer.supportsMetalFX {
 					Text("MetalFX Spatial enlarges the picture to the screen's resolution. MetalFX 4K enlarges it to 3840×2160 and then scales it down to the screen, which can look smoother but uses more GPU and battery.")
 				}

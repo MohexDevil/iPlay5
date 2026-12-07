@@ -276,7 +276,10 @@ struct StreamSettings: Codable, Equatable {
 	var displayMode: DisplayMode = .fit
 	var upscaling: UpscalingMode = .sharp
 	var latencyProfile: LatencyProfile = .smart
-	var effectiveUpscaling: UpscalingMode { latencyProfile == .ultraLow ? .sharp : upscaling }
+	var effectiveUpscaling: UpscalingMode {
+		if latencyProfile.locks4K { return .metalFX4K }
+		return latencyProfile == .ultraLow ? .sharp : upscaling
+	}
 	var effectiveNetworkSmoothing: Bool { networkSmoothing && latencyProfile.allowsNetworkSmoothing }
 	var statsMode: StatsMode = .off
 	/// Phone gyro for virtual controls and controllers without motion sensors (e.g. Backbone)
