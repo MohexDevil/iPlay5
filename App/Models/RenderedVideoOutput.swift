@@ -75,3 +75,11 @@ struct NativeRenderGeometry: Equatable {
 		return Self(input: source, output: SIMD2(w, h))
 	}
 }
+
+/// A temporary policy for congested links; the saved quality settings are never overwritten.
+enum NetworkLatencyPolicy {
+	static let defaultCapMbps = 10
+	static func requestedBitrate(configured: Int, cap: Int) -> Int {
+		min(max(5, configured), min(20, max(5, cap)))
+	}
+}

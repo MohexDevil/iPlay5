@@ -66,3 +66,7 @@ Stats sit in the black bar above the picture when there is one, or float over th
 ## Native Low Latency (Build 14)
 
 One fixed latency policy replaces the old profile picker. Native (Spatial) is the default after a one-time migration; explicit upscaling choices made afterwards are retained. Native Fit scales the full image to the visible 16:9 area; Native Zoom to fill crops the source before scaling to the physical drawable. Fill loses some picture at the edges. Manual 4K remains available with the same queue policy. Extra network smoothing is disabled. Frame Generation remains optional and costs roughly half a frame of delay; interpolation or decoded frames may be skipped under load. Unsupported hardware or a failed scaler uses the existing renderer fallback. Actual latency, thermal behavior and performance require physical-device testing. The stream remains up to 1080p60.
+
+## Prioritize latency (Build 16)
+
+A temporary toggle for congested links, available in the regular settings and the stream menu. Requests 720p60 HEVC and a 5–20 Mbps cap (10 by default, or the saved bitrate if lower); Sharp scaling, a single-frame queue, no Frame Generation, extra network smoothing, or frame capture. HDR preference is preserved. Turning off restores the saved quality choices. This is not a VPN or a reduction in propagation delay; it trades some picture detail and smoothness for less queueing. Switching video parameters reconnects the stream.

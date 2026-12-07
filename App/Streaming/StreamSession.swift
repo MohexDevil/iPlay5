@@ -162,6 +162,7 @@ final class StreamSession {
 	/// How each finished connection went, for Auto bitrate (read once the screen closes)
 	@ObservationIgnored private(set) var qualityReports: [StreamQualityReport] = []
 	@ObservationIgnored private var qualityBitrate = 0
+	@ObservationIgnored private var qualityWasLatencyPriority = false
 	@ObservationIgnored private var qualityStreamingSeconds = 0
 	@ObservationIgnored private var qualitySeconds = 0
 	@ObservationIgnored private var qualityLossSum: Double = 0
@@ -265,7 +266,8 @@ final class StreamSession {
 		keyboardText = nil
 		lostFrames = 0
 		lastDecoded = 0
-		qualityBitrate = settings.bitrateMbps
+		qualityBitrate = settings.effectiveBitrateMbps
+		qualityWasLatencyPriority = settings.prioritizeLatency
 		qualityStreamingSeconds = 0
 		qualitySeconds = 0
 		qualityLossSum = 0
@@ -286,12 +288,12 @@ final class StreamSession {
 		lastRepeated = renderer.repeatedFrames
 
 		var config = CKSessionConfig()
-		let size = settings.resolution.size
+		let size = settings.effectiveResolution.size
 		config.ps5 = console.ps5
 		config.width = size.width
 		config.height = size.height
-		config.max_fps = UInt32(settings.fps)
-		config.bitrate_kbps = UInt32(settings.bitrateMbps * 1000)
+		config.max_fps = UInt32(settings.effectiveFPS)
+		config.bitrate_kbps = UInt32(settings.effectiveBitrateMbps * 1000)
 		config.codec = settings.hdr ? CK_CODEC_H265_HDR : (codec == .h265 ? CK_CODEC_H265 : CK_CODEC_H264)
 		// Always advertise a DualSense: the PS5 then sends haptics/trigger data, and
 		// for other controllers the haptics are converted to rumble.
@@ -709,7 +711,7 @@ final class StreamSession {
 	/// A pending retry picks up the latest settings when it runs.
 	func apply(_ new: StreamSettings) {
 		let needsReconnect =
-			new.resolution != settings.resolution || new.fps != settings.fps || new.bitrateMbps != settings.bitrateMbps
+			new.effectiveResolution != settings.effectiveResolution || new.effectiveFPS != settings.effectiveFPS || new.effectiveBitrateMbps != settings.effectiveBitrateMbps || new.prioritizeLatency != settings.prioritizeLatency
 			|| new.effectiveCodec != settings.effectiveCodec || new.hdr != settings.hdr
 			|| new.takionV20 != settings.takionV20 || new.effectiveNetworkSmoothing != settings.effectiveNetworkSmoothing
 		let micChanged = new.microphone != settings.microphone || new.airPodsQuality != settings.airPodsQuality || new.mixWithMusic != settings.mixWithMusic
@@ -742,17 +744,17 @@ final class StreamSession {
 	/// Frame generation needs a screen that can show twice the stream's frame rate
 	private var frameGenerationActive: Bool {
 		let screenHz = settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60
-		return settings.frameGeneration && settings.latencyProfile.allowsInterpolation && settings.fps * 2 <= screenHz
+		return settings.effectiveFrameGeneration && settings.effectiveFPS * 2 <= screenHz
 	}
 
 	private func configureRenderer() {
 		renderer?.configure(
 			hdr: settings.hdr, displayMode: settings.displayMode, upscaling: settings.effectiveUpscaling,
-			frameGeneration: frameGenerationActive, fps: settings.fps,
-			frameCapture: settings.frameCapture,
+			frameGeneration: frameGenerationActive, fps: settings.effectiveFPS,
+			frameCapture: settings.effectiveFrameCapture,
 			smoothing: settings.effectiveNetworkSmoothing,
 			screenHz: settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60,
-			latencyProfile: settings.latencyProfile)
+			latencyProfile: settings.effectiveLatencyProfile)
 	}
 
 	/// Debug: saves the last few seconds of frames (see FrameCapture)
@@ -1245,7 +1247,7 @@ final class StreamSession {
 	}
 
 	private func finishQualityReport() {
-		guard handle != nil, qualitySeconds > 0, let decoder else { return }
+		guard !qualityWasLatencyPriority, handle != nil, qualitySeconds > 0, let decoder else { return }
 		let lost = Int(lostFrames) + decoder.failedFrames
 		qualityReports.append(StreamQualityReport(
 			bitrateMbps: qualityBitrate, seconds: qualitySeconds,

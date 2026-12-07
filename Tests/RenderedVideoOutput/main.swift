@@ -61,3 +61,9 @@ let tabletFill = NativeRenderGeometry.make(source: source, display: SIMD2(2732, 
 precondition(tabletFill.output == SIMD2(2732, 2048) && tabletFill.input == SIMD2(1441, 1080))
 precondition(NativeRenderGeometry.make(source: source, display: SIMD2(0, 1320), fill: false) == nil)
 print("Verified native fit/fill geometry and fixed low-latency policy.")
+
+precondition(NetworkLatencyPolicy.requestedBitrate(configured: 200, cap: 10) == 10)
+precondition(NetworkLatencyPolicy.requestedBitrate(configured: 5, cap: 10) == 5)
+precondition(NetworkLatencyPolicy.requestedBitrate(configured: 200, cap: 100) == 20)
+precondition(NetworkLatencyPolicy.requestedBitrate(configured: 0, cap: 0) == 5)
+print("Verified latency priority bitrate cap.")
