@@ -750,8 +750,9 @@ static bool ck_psn_is_canceled(CKPSNCancellation *cancel)
 }
 
 static ChiakiErrorCode ck_psn_negotiate(ChiakiHolepunchSession holepunch, ChiakiLog *log,
-		const uint8_t *console_uid, bool ps5, CKPSNCancellation *cancel)
+		const uint8_t *console_uid, bool ps5, CKPSNCancellation *cancel, bool *ctrl_failed)
 {
+	*ctrl_failed = false;
 	ChiakiHolepunchConsoleType console_type = ps5
 		? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4;
 #define PSN_STEP(name, call) do { \
@@ -767,8 +768,17 @@ static ChiakiErrorCode ck_psn_negotiate(ChiakiHolepunchSession holepunch, Chiaki
 	PSN_STEP("PSN session creation", chiaki_holepunch_session_create(holepunch));
 	PSN_STEP("CTRL offer", holepunch_session_create_offer(holepunch));
 	PSN_STEP("PSN session start", chiaki_holepunch_session_start(holepunch, console_uid, console_type));
-	PSN_STEP("CTRL holepunch", chiaki_holepunch_session_punch_hole(holepunch, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL));
 #undef PSN_STEP
+	if(ck_psn_is_canceled(cancel))
+		return CHIAKI_ERR_CANCELED;
+	uint64_t ctrl_started = psn_trace_begin(log, "CTRL holepunch");
+	ChiakiErrorCode ctrl_result = chiaki_holepunch_session_punch_hole(holepunch, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+	psn_trace_result(log, "CTRL holepunch", ctrl_started, ctrl_result);
+	if(ctrl_result != CHIAKI_ERR_SUCCESS)
+	{
+		*ctrl_failed = true;
+		return ctrl_result;
+	}
 
 	chiaki_socket_t *sock = chiaki_get_holepunch_sock(holepunch, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
 	struct sockaddr_storage peer;
@@ -848,33 +858,58 @@ static CKSession *ck_session_create_internal(
     if(access_token)
     {
 #ifdef IPLAY5_PSN_ENABLED
-		uint64_t started = psn_trace_begin(&s->log, "Holepunch initialization");
-		ChiakiHolepunchSession hp = chiaki_holepunch_session_init(access_token, &s->log);
-		psn_trace_result(&s->log, "Holepunch initialization", started,
-				hp ? CHIAKI_ERR_SUCCESS : CHIAKI_ERR_MEMORY);
-		if(!hp)
-			goto create_failed;
-
-		pthread_mutex_lock(&cancel->mutex);
-		cancel->holepunch = hp;
-		pthread_mutex_unlock(&cancel->mutex);
-
-		chiaki_holepunch_session_force_port_guessing(hp, force_port_guessing);
-		PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "Forced port guessing: %s", force_port_guessing ? "on" : "off");
-		ChiakiErrorCode err = ck_psn_negotiate(hp, &s->log, console_uid, config->ps5, cancel);
-
-		pthread_mutex_lock(&cancel->mutex);
-		cancel->holepunch = NULL;
-		if(cancel->canceled)
-			err = CHIAKI_ERR_CANCELED;
-		pthread_mutex_unlock(&cancel->mutex);
-		if(err != CHIAKI_ERR_SUCCESS)
+		// Prefer the upstream STUN allocation policy. If CTRL cannot reach the
+		// peer, retry once with forced guessing on a completely new PSN session.
+		// Never retry authentication, session creation, or a canceled connection.
+		ChiakiHolepunchSession hp = NULL;
+		const unsigned max_attempts = force_port_guessing ? 2 : 1;
+		for(unsigned attempt = 0; attempt < max_attempts; ++attempt)
 		{
+			if(ck_psn_is_canceled(cancel))
+				goto create_failed;
+			const bool guessing = attempt != 0;
+			PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "CTRL strategy %u/%u: %s",
+					attempt + 1, max_attempts, guessing ? "forced port guessing" : "adaptive STUN");
+			uint64_t started = psn_trace_begin(&s->log, "Holepunch initialization");
+			hp = chiaki_holepunch_session_init(access_token, &s->log);
+			psn_trace_result(&s->log, "Holepunch initialization", started,
+					hp ? CHIAKI_ERR_SUCCESS : CHIAKI_ERR_MEMORY);
+			if(!hp)
+				goto create_failed;
+
+			pthread_mutex_lock(&cancel->mutex);
+			if(cancel->canceled)
+			{
+				pthread_mutex_unlock(&cancel->mutex);
+				chiaki_holepunch_session_fini(hp);
+				goto create_failed;
+			}
+			cancel->holepunch = hp;
+			pthread_mutex_unlock(&cancel->mutex);
+
+			chiaki_holepunch_session_force_port_guessing(hp, guessing);
+			PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "Forced port guessing: %s", guessing ? "on" : "off");
+			bool ctrl_failed = false;
+			ChiakiErrorCode err = ck_psn_negotiate(hp, &s->log, console_uid, config->ps5, cancel, &ctrl_failed);
+
+			pthread_mutex_lock(&cancel->mutex);
+			cancel->holepunch = NULL;
+			if(cancel->canceled)
+				err = CHIAKI_ERR_CANCELED;
+			pthread_mutex_unlock(&cancel->mutex);
+			if(err == CHIAKI_ERR_SUCCESS)
+				break;
+
 			PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "PSN setup ended with result %d", (int)err);
 			chiaki_holepunch_session_fini(hp);
-			goto create_failed;
+			hp = NULL;
+			if(!ctrl_failed || (err != CHIAKI_ERR_HOST_UNREACH && err != CHIAKI_ERR_TIMEOUT)
+					|| attempt + 1 >= max_attempts || ck_psn_is_canceled(cancel))
+				goto create_failed;
+			PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "CTRL recovery: retrying with a fresh PSN session");
 		}
-
+		if(!hp)
+			goto create_failed;
 		info.holepunch_session = hp;
 		memcpy(info.psn_account_id, account_id, CHIAKI_PSN_ACCOUNT_ID_SIZE);
 #else
