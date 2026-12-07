@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdatomic.h>
 
 // ------------------------------------------------------------------ helpers
 
@@ -450,6 +451,7 @@ struct CKSession
 	size_t audio_read;  // frame index
 	size_t audio_count; // frames buffered
 	uint32_t audio_channels;
+	atomic_uint game_volume_percent;
 
 	// Microphone: mono 48 kHz in, 10 ms stereo Opus frames out
 	pthread_mutex_t mic_mutex;
@@ -801,6 +803,39 @@ static ChiakiErrorCode ck_psn_negotiate(ChiakiHolepunchSession holepunch, Chiaki
 }
 #endif
 
+int ck_psn_wake(const char *token, const uint8_t uid[32], bool ps5, CKPSNCancellation *cancel)
+{
+#ifdef IPLAY5_PSN_ENABLED
+	if(!token || !token[0] || !uid || !cancel) return CHIAKI_ERR_INVALID_DATA;
+	if(ck_psn_is_canceled(cancel)) return CHIAKI_ERR_CANCELED;
+	ChiakiLog quiet_log;
+	chiaki_log_init(&quiet_log, 0, NULL, NULL);
+	ChiakiHolepunchSession hp = chiaki_holepunch_session_init(token, &quiet_log);
+	if(!hp) return CHIAKI_ERR_UNKNOWN;
+	pthread_mutex_lock(&cancel->mutex);
+	if(cancel->canceled) {
+		pthread_mutex_unlock(&cancel->mutex);
+		chiaki_holepunch_session_fini(hp);
+		return CHIAKI_ERR_CANCELED;
+	}
+	cancel->holepunch = hp;
+	pthread_mutex_unlock(&cancel->mutex);
+	// Normal PSN start signalling without a media stream or CTRL holepunch.
+	ChiakiErrorCode err = chiaki_holepunch_session_create(hp);
+	if(err == CHIAKI_ERR_SUCCESS && !ck_psn_is_canceled(cancel)) err = holepunch_session_create_offer(hp);
+	if(err == CHIAKI_ERR_SUCCESS && !ck_psn_is_canceled(cancel)) err = chiaki_holepunch_session_start(hp, uid, ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
+	pthread_mutex_lock(&cancel->mutex);
+	cancel->holepunch = NULL;
+	if(cancel->canceled) err = CHIAKI_ERR_CANCELED;
+	pthread_mutex_unlock(&cancel->mutex);
+	chiaki_holepunch_session_fini(hp);
+	return (int)err;
+#else
+	(void)token; (void)uid; (void)ps5; (void)cancel;
+	return CHIAKI_ERR_UNKNOWN;
+#endif
+}
+
 static CKSession *ck_session_create_internal(
     const CKSessionConfig *config,
     const CKSessionCallbacks *callbacks,
@@ -827,6 +862,7 @@ static CKSession *ck_session_create_internal(
         return NULL;
     }
 	s->audio_channels = 2;
+	atomic_init(&s->game_volume_percent, 100);
 	pthread_mutex_init(&s->state_mutex, NULL);
 	pthread_mutex_init(&s->audio_mutex, NULL);
 	pthread_mutex_init(&s->mic_mutex, NULL);
@@ -1221,6 +1257,16 @@ size_t ck_session_audio_read(CKSession *s, int16_t *out, size_t frames)
 	if(n < frames)
 		memset(out + n * 2, 0, (frames - n) * 2 * sizeof(int16_t));
 	return n;
+}
+
+void ck_session_set_game_volume(CKSession *s, uint32_t percent)
+{
+	if(s) atomic_store_explicit(&s->game_volume_percent, percent > 200 ? 200 : percent, memory_order_relaxed);
+}
+
+uint32_t ck_session_game_volume(CKSession *s)
+{
+	return s ? atomic_load_explicit(&s->game_volume_percent, memory_order_relaxed) : 100;
 }
 
 size_t ck_session_audio_buffered(CKSession *s)

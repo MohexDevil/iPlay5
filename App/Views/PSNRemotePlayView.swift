@@ -11,6 +11,9 @@ struct PSNRemotePlayView: View {
     @State private var showingSignIn = false
     @State private var loading = false
     @State private var error: String?
+    @State private var wakeTask: Task<Void, Never>?
+    @State private var wakingUID: String?
+    @State private var wakeMessages: [String: String] = [:]
 
     var body: some View {
         NavigationStack {
@@ -24,17 +27,17 @@ struct PSNRemotePlayView: View {
                             systemImage: "person.crop.circle"
                         )
                     }
-                    .disabled(loading)
+                    .disabled(loading || wakingUID != nil)
 
                     Button {
                         Task { await refresh() }
                     } label: {
                         Label(
-                            "Find PS5 consoles",
+                            "Refresh PSN status",
                             systemImage: "magnifyingglass"
                         )
                     }
-                    .disabled(loading)
+                    .disabled(loading || wakingUID != nil)
 
                     if loading {
                         HStack {
@@ -47,6 +50,7 @@ struct PSNRemotePlayView: View {
                 if !devices.isEmpty {
                     Section("Your PlayStation consoles") {
                         ForEach(devices) { device in
+                            VStack(alignment: .leading, spacing: 8) {
                             Button {
                                 play(device)
                             } label: {
@@ -68,7 +72,26 @@ struct PSNRemotePlayView: View {
                                     Image(systemName: "play.circle.fill")
                                 }
                             }
-                            .disabled(!device.remotePlayEnabled || loading)
+                            .disabled(!device.remotePlayEnabled || loading || wakingUID != nil)
+                            Text("Power status: unavailable through PSN discovery")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if let message = wakeMessages[device.uid] {
+                                Text(message).font(.caption).foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                Button { requestWake(device) } label: {
+                                    Label(wakingUID == device.uid ? "Waking…" : "Wake PS5", systemImage: "power")
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(!device.remotePlayEnabled || loading || wakingUID != nil)
+                                Button { Task { await refresh() } } label: {
+                                    Label("Status", systemImage: "arrow.clockwise")
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(loading || wakingUID != nil)
+                                if wakingUID == device.uid { ProgressView() }
+                            }
+                            }
                         }
                     }
                 }
@@ -91,8 +114,10 @@ struct PSNRemotePlayView: View {
                 PSNSignInView { id in
                     accountID = id
                     devices = []
+                    wakeMessages = [:]
                 }
             }
+             .onDisappear { wakeTask?.cancel() }
             .task {
                 if (try? PSNAuth.storedCredentials()) != nil {
                     await refresh()
@@ -126,6 +151,30 @@ struct PSNRemotePlayView: View {
             }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func requestWake(_ device: PSNDevice) {
+        guard wakingUID == nil, !loading else { return }
+        wakingUID = device.uid
+        wakeMessages[device.uid] = nil
+        error = nil
+        wakeTask = Task { @MainActor in
+            defer { wakingUID = nil; wakeTask = nil }
+            do {
+                let credentials = try await PSNAuth.validCredentials()
+                try Task.checkCancellation()
+                guard credentials.accountID == accountID else {
+                    throw PSNAuth.Failure.badResponse("PSN account changed. Refresh consoles.")
+                }
+                try await PSNDiscovery.wake(device: device, token: credentials.accessToken)
+                wakeMessages[device.uid] = "PSN start acknowledged; live power state unverified."
+            } catch is CancellationError {
+                wakeMessages[device.uid] = "Wake canceled."
+            } catch {
+                wakeMessages[device.uid] = "Wake not confirmed: \(error.localizedDescription)"
+            }
         }
     }
 

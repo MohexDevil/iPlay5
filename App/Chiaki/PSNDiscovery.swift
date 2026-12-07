@@ -32,6 +32,36 @@ enum PSNDiscovery {
         }
     }
 
+    private final class WakeCancellation: @unchecked Sendable {
+        let handle: OpaquePointer
+        init?() {
+            guard let handle = ck_psn_cancellation_create() else { return nil }
+            self.handle = handle
+        }
+        deinit { ck_psn_cancellation_destroy(handle) }
+        func cancel() { ck_psn_cancellation_request(handle) }
+    }
+
+    static func wake(device: PSNDevice, token: String) async throws {
+        guard let uid = decodeUID(device.uid), let cancellation = WakeCancellation() else {
+            throw PSNAuth.Failure.badResponse("Invalid PSN wake configuration.")
+        }
+        let result: Int32 = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = token.withCString { accessToken in
+                        uid.withUnsafeBufferPointer { bytes in
+                            ck_psn_wake(accessToken, bytes.baseAddress, device.ps5, cancellation.handle)
+                        }
+                    }
+                    continuation.resume(returning: result)
+                }
+            }
+        } onCancel: { cancellation.cancel() }
+        try Task.checkCancellation()
+        guard result == 0 else { throw PSNAuth.Failure.badResponse("PSN wake could not be confirmed (\(result)).") }
+    }
+
     private final class DeviceBuffer {
         var devices: [PSNDevice] = []
     }

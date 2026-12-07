@@ -22,6 +22,7 @@ final class AudioOutput {
 	private var observers: [NSObjectProtocol] = []
 	private var isMuted = false
 	private var preferStereo = false
+	private var mixWithMusic = true
 	private var selectedDeviceMic = false
 	/// Stopped for the background (see pauseOutput). Nothing restarts the engine until resumeOutput.
 	private var outputPaused = false
@@ -77,7 +78,8 @@ final class AudioOutput {
 	}
 
 	/// mic: capture the phone's mic too (needs record permission, otherwise it stays off)
-	func start(session: OpaquePointer, mic: Bool, preferStereo: Bool) {
+	func start(session: OpaquePointer, mic: Bool, preferStereo: Bool, mixWithMusic: Bool? = nil) {
+		if let mixWithMusic { self.mixWithMusic = mixWithMusic }
 		self.session = session
 		self.preferStereo = preferStereo
 		micEnabled = mic && AVAudioApplication.shared.recordPermission == .granted
@@ -108,13 +110,24 @@ final class AudioOutput {
 				self.primed = true
 			}
 
+			let gain = Float(ck_session_game_volume(session)) / 100
 			var done = 0
 			while done < total {
 				let chunk = min(total - done, self.scratchFrames)
 				let got = ck_session_audio_read(session, self.scratch, chunk)
 				for i in 0..<chunk {
-					left[done + i] = Float(self.scratch[i * 2]) / 32768
-					right[done + i] = Float(self.scratch[i * 2 + 1]) / 32768
+					let l = Float(self.scratch[i * 2]) / 32768
+					let r = Float(self.scratch[i * 2 + 1]) / 32768
+					// Linked stereo soft ceiling, only when boosting; no lookahead buffer.
+					if gain > 1 {
+						let peak = max(abs(l), abs(r)) * gain
+						let limited = peak > 0.8 ? (0.8 + 0.2 * (peak - 0.8) / (peak - 0.6)) / peak : 1
+						left[done + i] = l * gain * limited
+						right[done + i] = r * gain * limited
+					} else {
+						left[done + i] = l * gain
+						right[done + i] = r * gain
+					}
 				}
 				if got < chunk {
 					self.primed = false
@@ -190,17 +203,18 @@ final class AudioOutput {
 
 	/// Turns the mic on or off mid-stream. The audio session category changes, so the
 	/// engine starts over (a brief gap in the game audio).
-	func setMic(_ mic: Bool, preferStereo: Bool? = nil) {
+	func setMic(_ mic: Bool, preferStereo: Bool? = nil, mixWithMusic: Bool? = nil) {
 		guard let session else { return }
 		let wanted = mic && AVAudioApplication.shared.recordPermission == .granted
 		let quality = preferStereo ?? self.preferStereo
-		guard wanted != micEnabled || quality != self.preferStereo else { return }
+		let mixing = mixWithMusic ?? self.mixWithMusic
+		guard wanted != micEnabled || quality != self.preferStereo || mixing != self.mixWithMusic else { return }
 		let live = micLive
 		let paused = outputPaused
 		log.notice("Restarting audio: mic \(wanted ? "on" : "off", privacy: .public)")
 		stop()
 		engine = AVAudioEngine()
-		start(session: session, mic: mic, preferStereo: quality)
+		start(session: session, mic: mic, preferStereo: quality, mixWithMusic: mixing)
 		micLive = wanted && live
 		if paused { pauseOutput() }
 	}
@@ -301,12 +315,13 @@ final class AudioOutput {
 				// using the phone's mic. On iOS 26, AirPods that support it record at full quality
 				// too, instead of dropping to the hands-free profile.
 				var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP]
+				if mixWithMusic { options.insert(.mixWithOthers) }
 				if #available(iOS 26.0, *), !preferStereo {
 					options.insert(.bluetoothHighQualityRecording)
 				}
 				try audioSession.setCategory(.playAndRecord, mode: .default, options: options)
 			} else {
-				try audioSession.setCategory(.playback, mode: .default, options: [])
+				try audioSession.setCategory(.playback, mode: .default, options: mixWithMusic ? [.mixWithOthers] : [])
 			}
 			// Hardware preferences are advisory. A refusal must not prevent activation.
 			try? audioSession.setPreferredSampleRate(48_000)

@@ -16,6 +16,7 @@ struct ConsoleListView: View {
 	@State private var playingRemote = false
 	@State private var consoleSettings: Console?
 	@State private var waking: UUID?
+	@State private var wakeNotice: String?
 	@State private var selection: UUID?
 
 	/// The controller only drives the list when nothing is covering it
@@ -66,7 +67,9 @@ struct ConsoleListView: View {
 						Button("Settings") { consoleSettings = console }
 							.tint(.gray)
 					}
-					.contextMenu {
+					 .contextMenu {
+						Button { wakeOnly(console) } label: { Label("Wake without playing", systemImage: "power") }
+						Button { monitor.stopAll(); monitor.sync(with: store.consoles) } label: { Label("Refresh status", systemImage: "arrow.clockwise") }
 						Button { consoleSettings = console } label: {
 							Label("Console settings", systemImage: "slider.horizontal.3")
 						}
@@ -78,7 +81,11 @@ struct ConsoleListView: View {
 				withAnimation { proxy.scrollTo(id) }
 			}
 			}
+			.refreshable { monitor.stopAll(); monitor.sync(with: store.consoles) }
 			.navigationTitle("iPlay5")
+			.alert("Console wake", isPresented: Binding(get: { wakeNotice != nil }, set: { if !$0 { wakeNotice = nil } })) {
+				Button("OK", role: .cancel) { wakeNotice = nil }
+			} message: { Text(wakeNotice ?? "") }
 			.toolbar {
 				ToolbarItem(placement: .topBarLeading) {
 					Button { showingSettings = true } label: { Image(systemName: "gearshape") }
@@ -193,6 +200,11 @@ struct ConsoleListView: View {
 		}
 	}
 
+	private func wakeOnly(_ console: Console) {
+		let sent = ConsoleWaker.wake(console.dialing(remote: monitor.usesRemote(console)))
+		wakeNotice = sent ? "Wake packet sent. Check the console status for a response." : "Could not send wake packet."
+	}
+
 	private func wake(_ console: Console) {
 		if ConsoleWaker.wake(console.dialing(remote: monitor.usesRemote(console))) {
 			waking = console.id
@@ -264,7 +276,7 @@ private struct ConsoleRow: View {
 		case .standby:
 			Label("Rest mode", systemImage: "moon.fill").font(.caption).foregroundStyle(.orange)
 		default:
-			Label(waking ? "Waking…" : "Not found", systemImage: "circle").font(.caption).foregroundStyle(.secondary)
+			Label(waking ? "Waking…" : "Status unavailable", systemImage: "circle").font(.caption).foregroundStyle(.secondary)
 		}
 	}
 }

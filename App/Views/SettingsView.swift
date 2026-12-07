@@ -45,7 +45,7 @@ struct StreamSettingsForm: View {
 			SettingsLink(title: "Virtual controls", systemImage: "hand.tap", summary: settings.virtualControlsSummary) {
 				VirtualControlsSettingsPage(settings: $settings)
 			}
-			SettingsLink(title: "Audio", systemImage: "mic", summary: settings.microphone ? "Microphone on" : "Microphone off") {
+			SettingsLink(title: "Audio", systemImage: "speaker.wave.2", summary: "Game \(settings.gameVolumePercent)%") {
 				AudioSettingsPage(settings: $settings)
 			}
 			SettingsLink(title: "Network", systemImage: "wifi", summary: settings.networkSummary) {
@@ -407,6 +407,18 @@ private struct AudioSettingsPage: View {
 					.accessibilityIdentifier("Prioritize AirPods audio quality")
 			} footer: {
 				Text("Recommended for AirPods and other Bluetooth headphones. Automatically balances stereo quality and responsiveness, with a short 30–40 ms startup/recovery reserve. Voice chat uses the device microphone when possible. No manual EQ or buffer settings needed.")
+			}
+			Section {
+				LabeledSlider(title: "Game volume", value: Binding(get: { Double(settings.gameVolumePercent) }, set: { settings.gameVolumePercent = Int($0) }), range: 0...200, step: 5, valueText: "\(settings.gameVolumePercent)%")
+				HStack {
+					ForEach([100, 150, 200], id: \.self) { percent in
+						Button("\(percent)%") { settings.gameVolumePercent = percent }
+							.buttonStyle(.bordered)
+					}
+				}
+				Toggle("Mix with music", isOn: $settings.mixWithMusic)
+			} footer: {
+				Text("Boosts game audio only, not Spotify or Apple Music. A soft peak ceiling reduces overload above 100%; very loud sounds may be compressed. Use a comfortable headphone level. Music apps must support mixing.")
 			}
 			Section {
 				Toggle("Microphone", isOn: $settings.microphone)

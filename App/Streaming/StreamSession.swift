@@ -487,7 +487,8 @@ final class StreamSession {
 		input.onGyroAim = { [weak self] gyro, ts in self?.gyroAimed(gyro: gyro, timestamp: ts) }
 		if !controllerLent { input.start() }
 
-		audio.start(session: created, mic: settings.microphone, preferStereo: settings.airPodsQuality)
+		ck_session_set_game_volume(created, UInt32(settings.gameVolumePercent))
+		audio.start(session: created, mic: settings.microphone, preferStereo: settings.airPodsQuality, mixWithMusic: settings.mixWithMusic)
 		applyAudioMute()
 		micConsoleLive = nil
 		applyMicState()
@@ -711,10 +712,11 @@ final class StreamSession {
 			new.resolution != settings.resolution || new.fps != settings.fps || new.bitrateMbps != settings.bitrateMbps
 			|| new.effectiveCodec != settings.effectiveCodec || new.hdr != settings.hdr
 			|| new.takionV20 != settings.takionV20 || new.effectiveNetworkSmoothing != settings.effectiveNetworkSmoothing
-		let micChanged = new.microphone != settings.microphone || new.airPodsQuality != settings.airPodsQuality
+		let micChanged = new.microphone != settings.microphone || new.airPodsQuality != settings.airPodsQuality || new.mixWithMusic != settings.mixWithMusic
 		settings = new
+		if let handle { ck_session_set_game_volume(handle, UInt32(new.gameVolumePercent)) }
 		if micChanged, handle != nil {
-			audio.setMic(new.microphone && !backgrounded, preferStereo: new.airPodsQuality)
+			audio.setMic(new.microphone && !backgrounded, preferStereo: new.airPodsQuality, mixWithMusic: new.mixWithMusic)
 			applyMicState()
 		}
 		input.selectIsTouchpad = new.selectIsTouchpad

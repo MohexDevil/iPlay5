@@ -208,6 +208,8 @@ extern "C"
     CKPSNCancellation *ck_psn_cancellation_create(void);
     void ck_psn_cancellation_request(CKPSNCancellation *cancel);
     void ck_psn_cancellation_destroy(CKPSNCancellation *cancel);
+    // PSN start signalling without streaming; not a persistent power-state check.
+    int ck_psn_wake(const char *token, const uint8_t uid[32], bool ps5, CKPSNCancellation *cancel);
 
     // PSN internet connection. Call on a background thread. Keep cancel alive
     // until this call returns. Requesting cancellation is safe on another thread.
@@ -312,6 +314,9 @@ extern "C"
     size_t ck_session_audio_read(CKSession *session, int16_t *out, size_t frames);
     /// Number of audio frames currently buffered.
     size_t ck_session_audio_buffered(CKSession *session);
+    // Thread-safe gain read once per audio render callback (0...200 percent).
+    void ck_session_set_game_volume(CKSession *session, uint32_t percent);
+    uint32_t ck_session_game_volume(CKSession *session);
 
     // Microphone ---------------------------------------------------------------
 
