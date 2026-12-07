@@ -20,11 +20,9 @@ struct StreamSettingsForm: View {
 		VideoSettingsSection(settings: $settings, customConsoleName: customConsoleName, bitrateTitle: bitrateTitle)
 
 		Section {
-			Picker("Latency profile", selection: $settings.latencyProfile) {
-				ForEach(LatencyProfile.allCases) { Text($0.label).tag($0) }
-			}
+			LabeledContent("Performance", value: "Native Low Latency")
 		} footer: {
-			Text("4K Low Latency keeps MetalFX 4K on supported devices, limits queued pictures, and disables extra network smoothing. Frame generation remains optional and adds about half a frame of delay. Smart, Ultra Low and Ultra Quality are still available. Network changes may reconnect.")
+			Text("One fixed low-latency policy for every scaling option. Native MetalFX targets the visible pixels only. Frame generation is optional and adds about half a frame of delay.")
 		}
 
 		Section {
@@ -104,7 +102,7 @@ private extension StreamSettings {
 
 	var networkSummary: String {
 		Self.summary([
-			networkSmoothing ? "Smoothing on" : "Smoothing off",
+			effectiveNetworkSmoothing ? "Smoothing on" : "Smoothing off",
 			takionV20 ? "Takion v20" : nil,
 		])
 	}
@@ -192,13 +190,9 @@ private struct DisplaySettingsPage: View {
 						Text($0.label).tag($0)
 					}
 				}
-				.disabled(settings.latencyProfile.locks4K)
 			} footer: {
-				if settings.latencyProfile.locks4K {
-					Text(MetalRenderer.supportsMetalFX ? "4K Low Latency fixes the upscaling at MetalFX 4K." : "MetalFX is unavailable on this device. Using Sharp.")
-				}
 				if MetalRenderer.supportsMetalFX {
-					Text("MetalFX Spatial enlarges the picture to the screen's resolution. MetalFX 4K enlarges it to 3840×2160 and then scales it down to the screen, which can look smoother but uses more GPU and battery.")
+					Text("Native is recommended: scale directly to visible screen pixels. Fit keeps the entire picture; Zoom to fill crops before upscaling. Manual 4K uses more GPU and battery. Both retain the low-latency policy.")
 				}
 			}
 
@@ -517,11 +511,12 @@ struct NetworkSettingsSections: View {
 
 	var body: some View {
 		Section {
-			Toggle("Smooth network hiccups", isOn: $settings.networkSmoothing)
+			Toggle("Smooth network hiccups", isOn: .constant(false))
+				.disabled(true)
 		} header: {
 			Text(customConsoleName.map { "Network for \($0)" } ?? "Network")
 		} footer: {
-			Text("For Wi-Fi that stutters. Waits a little longer for late video, keeps the picture moving (briefly smeared) instead of freezing when a frame is lost, and evens out uneven frames by holding one or two back. That adds up to about 17 ms per frame held, only while the network is acting up, and goes back to normal once it's calm. The stats overlay shows what it's doing. Changing this reconnects the stream.")
+			Text("Extra network smoothing is disabled in Native Low Latency to avoid holding video frames.")
 		}
 
 		Section {

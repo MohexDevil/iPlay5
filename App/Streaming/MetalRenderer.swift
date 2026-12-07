@@ -84,7 +84,7 @@ final class MetalRenderer {
 
 	// Frame generation
 	private var frameGeneration = false
-	private var latencyProfile: LatencyProfile = .smart
+	private var latencyProfile: LatencyProfile = .native
 	private var gpuPending = 0
 	private var latencyDrops = 0
 	private var lastPresentationAt: CFTimeInterval = 0
@@ -195,7 +195,7 @@ final class MetalRenderer {
 	/// Frame generation should only be on when the screen can show twice `fps`
 	func configure(
 		hdr: Bool, displayMode: DisplayMode, upscaling: UpscalingMode, frameGeneration: Bool, fps: Int, frameCapture: Bool,
-		smoothing: Bool, screenHz: Int, latencyProfile: LatencyProfile = .smart
+		smoothing: Bool, screenHz: Int, latencyProfile: LatencyProfile = .native
 	) {
 		let pacer = lock.withLock { () -> FramePacer? in
 			if smoothing, self.pacer == nil {
@@ -500,15 +500,22 @@ final class MetalRenderer {
 		// Native: scale just the picture, not the black bars, and crop after upscaling in zoom mode.
 		// 4K: upscale to fit 3840x2160, then scale that down onto the screen.
 		let to4K = upscaling == .metalFX4K
+		let sourceSize = SIMD2(lumaTex.width, lumaTex.height)
+		let nativeGeometry = NativeRenderGeometry.make(source: sourceSize,
+			display: SIMD2(Int(tw.rounded()), Int(th.rounded())), fill: mode == .zoom)
 		let scaledSize: SIMD2<Int>
+		let scalerInput: SIMD2<Int>
 		if to4K {
 			let f = min(3840 / videoW, 2160 / videoH)
 			scaledSize = SIMD2(Int((videoW * f).rounded()), Int((videoH * f).rounded()))
+			scalerInput = sourceSize
 		} else {
-			scaledSize = SIMD2(Int(dw.rounded()), Int(dh.rounded()))
+			scaledSize = nativeGeometry?.output ?? SIMD2(Int(dw.rounded()), Int(dh.rounded()))
+			scalerInput = nativeGeometry?.input ?? sourceSize
 		}
+		let cropInput = !to4K && mode == .zoom
 		let useMetalFX = upscaling.usesMetalFX && metalFX != nil
-			&& scaledSize.x > lumaTex.width && scaledSize.y > lumaTex.height
+			&& scaledSize.x > scalerInput.x && scaledSize.y > scalerInput.y
 		if !useMetalFX {
 			spatialKey = nil
 			#if canImport(MetalFX)
@@ -519,8 +526,8 @@ final class MetalRenderer {
 		@discardableResult
 		func drawFrame(luma: MTLTexture, chroma: MTLTexture, to texture: MTLTexture, in buffer: MTLCommandBuffer) -> RenderedVideoOutput? {
 			let drawable = SIMD2(texture.width, texture.height)
-			if useMetalFX, drawMetalFX(luma: luma, chroma: chroma, uniforms: uniforms, size: scaledSize,
-				downsample: to4K, to: texture, in: buffer) {
+			if useMetalFX, drawMetalFX(luma: luma, chroma: chroma, uniforms: uniforms, size: scaledSize, inputSize: scalerInput,
+				cropInput: cropInput, downsample: to4K, to: texture, in: buffer) {
 				return RenderedVideoOutput(metalFX: scaledSize, drawable: drawable)
 			}
 			guard draw(luma: luma, chroma: chroma, uniforms: &uniforms, to: texture, in: buffer) else { return nil }
@@ -571,7 +578,7 @@ final class MetalRenderer {
 					commandBuffer = drawBuffer
 					// Preserve the 4K pass for real frames; under queue pressure, use
 					// the cheaper sharp draw for the generated frame to reduce latency.
-					if to4K && !latencyProfile.locks4K && (inFlight > 0 || generateMs > gap * 350) {
+					if to4K && !latencyProfile.preservesUpscaling && (inFlight > 0 || generateMs > gap * 350) {
 						var fastUniforms = uniforms
 						fastUniforms.bicubic = 1
 						if !draw(luma: outLuma, chroma: outChroma, uniforms: &fastUniforms, to: drawable.texture, in: commandBuffer) {
@@ -715,18 +722,18 @@ final class MetalRenderer {
 
 	#if !canImport(MetalFX)
 	private func drawMetalFX(
-		luma: MTLTexture, chroma: MTLTexture, uniforms: RenderUniforms, size: SIMD2<Int>, downsample: Bool,
+		luma: MTLTexture, chroma: MTLTexture, uniforms: RenderUniforms, size: SIMD2<Int>, inputSize: SIMD2<Int>, cropInput: Bool, downsample: Bool,
 		to texture: MTLTexture, in commandBuffer: MTLCommandBuffer
 	) -> Bool { false }
 	#else
 	private func drawMetalFX(
-		luma: MTLTexture, chroma: MTLTexture, uniforms: RenderUniforms, size: SIMD2<Int>, downsample: Bool,
+		luma: MTLTexture, chroma: MTLTexture, uniforms: RenderUniforms, size: SIMD2<Int>, inputSize: SIMD2<Int>, cropInput: Bool, downsample: Bool,
 		to texture: MTLTexture, in commandBuffer: MTLCommandBuffer
 	) -> Bool {
 		guard let metalFX else { return false }
 		// Follow the drawable, which can lag an HDR switch by a frame
 		let hdrTarget = texture.pixelFormat == .bgr10a2Unorm
-		let key = SpatialKey(input: SIMD2(luma.width, luma.height), output: size, hdr: hdrTarget)
+		let key = SpatialKey(input: inputSize, output: size, hdr: hdrTarget)
 		if spatialKey != key {
 			spatialKey = key
 			spatialScaler = makeSpatialScaler(key)
@@ -737,11 +744,13 @@ final class MetalRenderer {
 
 		var native = uniforms
 		native.ndcScale = .one
-		native.uvOrigin = .zero
-		native.uvSize = .one
+		native.uvOrigin = cropInput ? uniforms.uvOrigin : .zero
+		native.uvSize = cropInput ? uniforms.uvSize : .one
 		native.bicubic = 0
 		guard draw(luma: luma, chroma: chroma, uniforms: &native, to: input, in: commandBuffer) else { return false }
 		scaler.encode(commandBuffer: commandBuffer)
+		native.uvOrigin = .zero
+		native.uvSize = .one
 
 		guard let encoder = makeDrawEncoder(to: texture, in: commandBuffer) else { return false }
 		if downsample {

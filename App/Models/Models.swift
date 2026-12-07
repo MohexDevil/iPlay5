@@ -145,7 +145,7 @@ enum UpscalingMode: String, Codable, CaseIterable, Identifiable {
 		switch self {
 		case .bilinear: "Bilinear"
 		case .sharp: "Sharp"
-		case .metalFX: "MetalFX Spatial"
+		case .metalFX: "MetalFX Native (Spatial)"
 		case .metalFX4K: "MetalFX 4K"
 		}
 	}
@@ -274,12 +274,9 @@ struct StreamSettings: Codable, Equatable {
 	var codec: VideoCodecChoice = .h265
 	var hdr: Bool = false
 	var displayMode: DisplayMode = .fit
-	var upscaling: UpscalingMode = .sharp
-	var latencyProfile: LatencyProfile = .smart
-	var effectiveUpscaling: UpscalingMode {
-		if latencyProfile.locks4K { return .metalFX4K }
-		return latencyProfile == .ultraLow ? .sharp : upscaling
-	}
+	var upscaling: UpscalingMode = .metalFX
+	var latencyProfile: LatencyProfile = .native
+	var effectiveUpscaling: UpscalingMode { upscaling }
 	var effectiveNetworkSmoothing: Bool { networkSmoothing && latencyProfile.allowsNetworkSmoothing }
 	var statsMode: StatsMode = .off
 	/// Phone gyro for virtual controls and controllers without motion sensors (e.g. Backbone)
@@ -385,7 +382,8 @@ struct StreamSettings: Codable, Equatable {
 		autoBitrate = try c.decodeIfPresent(Bool.self, forKey: .autoBitrate) ?? d.autoBitrate
 		codec = try c.decodeIfPresent(VideoCodecChoice.self, forKey: .codec) ?? d.codec
 		hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr) ?? d.hdr
-		latencyProfile = (try? c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile)) ?? d.latencyProfile
+		let previousProfile = try? c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile)
+		latencyProfile = .native
 		displayMode = try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? d.displayMode
 		let legacy = try decoder.container(keyedBy: LegacyKeys.self)
 		if let mode = try? c.decodeIfPresent(UpscalingMode.self, forKey: .upscaling) {
@@ -393,6 +391,8 @@ struct StreamSettings: Codable, Equatable {
 		} else if let sharp = try? legacy.decodeIfPresent(Bool.self, forKey: .sharpUpscaling) {
 			upscaling = sharp ? .sharp : .bilinear
 		}
+		// One-time migration; subsequent explicit scaling choices are preserved.
+		if previousProfile != .native { upscaling = .metalFX }
 		if let mode = try? c.decodeIfPresent(StatsMode.self, forKey: .statsMode) {
 			statsMode = mode
 		} else if let show = try? legacy.decodeIfPresent(Bool.self, forKey: .showStats) {

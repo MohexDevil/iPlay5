@@ -29,14 +29,14 @@ Settings › Display.
 
 - **Picture:** **Fit** shows the whole picture, with black bars where the screen isn't 16:9. **Zoom to fill** fills the screen and crops the overflow.
 - **Upscaling:**
-  - **Sharp** (default): Catmull-Rom, crisper than a plain resize.
+  - **Sharp**: Catmull-Rom, crisper than a plain resize.
   - **Bilinear:** a plain resize.
-  - **MetalFX Spatial:** Apple's upscaler, enlarging the picture to the screen's resolution.
+  - **MetalFX Native (Spatial)** (default): scales to the visible screen area; Fill crops before scaling.
   - **MetalFX 4K:** enlarges to 3840×2160, then scales down to the screen. Can look smoother, but uses more GPU and battery.
   - MetalFX options only appear on devices that support them, and work in SDR and HDR, Fit and Zoom.
 - **120 Hz screen** (on by default, ProMotion iPhones only): keeps the display at 120 Hz while streaming, so each frame waits at most about 8 ms for the next refresh instead of about 17 ms. Costs a little battery.
 
-The FPS counter shows decoded PS5 frames → presented drawables; advanced stats separate the two rates and the requested display cadence. On a simulator, GPU completions substitute for presentation. When the render queue is under pressure, generated frames can use a sharp native-output draw while real frames retain the 4K MetalFX path. iOS may still restrict refresh rate due to power, accessibility or thermal conditions.
+The FPS counter shows decoded PS5 frames → presented drawables; advanced stats separate the two rates and the requested display cadence. On a simulator, GPU completions substitute for presentation. The fixed queue policy skips stale pictures rather than intentionally downgrading the chosen scaling mode. iOS may still restrict refresh rate due to power, accessibility or thermal conditions.
 
 Simple stream stats show **1080p → 4K FX** when the GPU has completed a 3840×2160 MetalFX pass. Advanced stats show the stream resolution, the MetalFX texture and the final output surface separately. **FX off** means the frame used the standard Metal renderer.
 
@@ -63,12 +63,6 @@ Settings › Display › Stats. Off by default.
 Stats sit in the black bar above the picture when there is one, or float over the top of it. They stay clear of the corner shortcuts and appear once the corner hints fade.
 
 
-## Latency profiles (Build 10)
+## Native Low Latency (Build 14)
 
-**Smart Performance** (default) keeps selected picture settings, skips interpolation when a drawable is pending and skips decoded pictures if the active render queue reaches two. **Ultra Low Latency** uses sharp scaling, no interpolation or network smoothing and limits the active queue to one. **Ultra Quality** retains the previous rendering behavior. Saved picture and network preferences are not overwritten. Debug frame capture is exempt from decoded-picture dropping. A stale presentation counter alone cannot block new frames. Skips may reduce visible FPS, particularly on a busy 60 Hz screen.
-
-Advanced stats show the presentation/GPU queue depths, cumulative latency-related picture drops, latest real-frame GPU time and render-to-presentation time (GPU completion on simulator). These measurements exclude network and game processing and are not controller-to-photon latency. Real-device testing is required to quantify the benefit.
-
-## 4K Low Latency (Build 13)
-
-Select this profile once to request MetalFX 4K for real and generated pictures on supported devices. It does not switch latency profiles or intentionally downgrade generated pictures to Sharp under queue pressure. It limits pending drawables to one real picture (or a real/generated pair with Frame Generation), skips stale decoded pictures under pressure, and disables extra network smoothing without overwriting saved preferences. Frame Generation remains an explicit choice: it improves motion smoothness but costs roughly half a frame of delay. Unsupported MetalFX hardware or a failed scaling pass still uses the existing Sharp fallback. Interpolation may skip frames or adapt its internal motion search under load. This is 4K client-side upscaling, not a native 4K stream. Real-device performance and end-to-end latency remain to be measured.
+One fixed latency policy replaces the old profile picker. Native (Spatial) is the default after a one-time migration; explicit upscaling choices made afterwards are retained. Native Fit scales the full image to the visible 16:9 area; Native Zoom to fill crops the source before scaling to the physical drawable. Fill loses some picture at the edges. Manual 4K remains available with the same queue policy. Extra network smoothing is disabled. Frame Generation remains optional and costs roughly half a frame of delay; interpolation or decoded frames may be skipped under load. Unsupported hardware or a failed scaler uses the existing renderer fallback. Actual latency, thermal behavior and performance require physical-device testing. The stream remains up to 1080p60.

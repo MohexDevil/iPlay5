@@ -43,3 +43,21 @@ precondition(fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 0))
 precondition(!fixed.allowsGeneratedFrame(inFlight: 1, gpuPending: 0))
 precondition(!fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
 print("Verified fixed 4K low-latency policy and interpolation queue limits.")
+
+let native = LatencyProfile.native
+precondition(native.preservesUpscaling && !native.locks4K && native.allowsInterpolation && !native.allowsNetworkSmoothing)
+precondition(native.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: true, capturing: false))
+precondition(!native.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
+precondition(!native.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
+let source = SIMD2(1920, 1080)
+let screen = SIMD2(2868, 1320)
+let fit = NativeRenderGeometry.make(source: source, display: screen, fill: false)!
+precondition(fit.input == source && fit.output == SIMD2(2347, 1320))
+let fill = NativeRenderGeometry.make(source: source, display: screen, fill: true)!
+precondition(fill.output == screen && fill.input == SIMD2(1920, 884))
+let tabletFit = NativeRenderGeometry.make(source: source, display: SIMD2(2732, 2048), fill: false)!
+precondition(tabletFit.output == SIMD2(2732, 1537))
+let tabletFill = NativeRenderGeometry.make(source: source, display: SIMD2(2732, 2048), fill: true)!
+precondition(tabletFill.output == SIMD2(2732, 2048) && tabletFill.input == SIMD2(1441, 1080))
+precondition(NativeRenderGeometry.make(source: source, display: SIMD2(0, 1320), fill: false) == nil)
+print("Verified native fit/fill geometry and fixed low-latency policy.")

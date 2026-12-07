@@ -1189,7 +1189,7 @@ private struct StatsOverlay: View {
 				items.append(Item(label: "FG", value: fg))
 				addCounter(&items, "skip/rep", stats.skippedFrames, stats.repeatedFrames)
 			} else {
-				items.append(Item(label: "FG", value: settings.latencyProfile == .ultraLow ? "off (low latency)" : "off (screen too slow)", warn: true))
+				items.append(Item(label: "FG", value: "off (screen too slow)", warn: true))
 			}
 		}
 		if let s = stats.smoothing {
