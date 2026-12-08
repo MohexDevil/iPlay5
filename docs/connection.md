@@ -72,3 +72,7 @@ Automatic latency is a live client-side policy, not adaptive bitrate or a change
 ## Final connection policy
 
 The client restores the compatible UPnP/adaptive STUN first, STUN-only forced guessing second order instead of attempting three complete PSN negotiations. Fast PSN reconnect retains the 0.8-second initial settings delay and allows one fresh retry for initial CTRL errors 7/8. Established PSN stream drops are limited to one automatic retry; settings retries are bounded. Native protocol timeouts and registration are unchanged. Connecting/reconnecting overlays show elapsed time and latest trace and allow copying logs, including up to three earlier automatic attempts. No measured first-connect speed or real-network success is guaranteed.
+
+## Build 26: actual forced-probe fallback
+
+The Build 25 trace showed two CTRL negotiations with `increment=0, random=no` and zero probe sockets despite explicit forced guessing in the second attempt. Upstream only forces the random allocation path when the sampled external port differs from the local port in the zero-increment branch. The new recovery policy explicitly enters the existing random-probe path when requested, regardless of port preservation, while leaving the normal first attempt unchanged. Adds privacy-safe mapping/offer diagnostics, checks the offer send result, and removes the redundant synchronous diagnostic session-view GET after an acknowledged offer. Native loopback tests cover the regression; real NAT traversal still requires device validation. No video configuration or rendering changes.

@@ -1,0 +1,52 @@
+--- a/src/remote/holepunch.c
++++ b/src/remote/holepunch.c
+@@ -1602,7 +1602,12 @@
+     const int our_offer_req_id = session->local_req_id;
+     session->local_req_id++;
+     session->our_offer_msg->req_id = our_offer_req_id;
+-    send_offer(session);
++    err = send_offer(session);
++    if (err != CHIAKI_ERR_SUCCESS)
++    {
++        PSN_TRACE(session->log, CHIAKI_LOG_ERROR, "Sending connection offer failed: %s (%d)", chiaki_error_string(err), (int)err);
++        goto cleanup;
++    }
+ 
+     // Wait for ACK of OFFER, ignore other OFFERs, simply ACK them
+     err = wait_for_session_message_ack(
+@@ -1622,7 +1627,9 @@
+         CHIAKI_LOGE(session->log, "chiaki_holepunch_session_punch_holes: Failed to wait for ACK of our connection offer.");
+         goto cleanup;
+     }
+-    http_check_session(session, true);
++    // The acknowledged OFFER already contains the peer candidates.
++    // http_check_session only logs JSON and its result was ignored; avoid a blocking GET.
++    PSN_TRACE(session->log, CHIAKI_LOG_INFO, "Connection offer acknowledged; starting UDP checks without diagnostic HTTP GET");
+ 
+     // Find candidate that we can use to connect to the console
+     chiaki_socket_t sock = CHIAKI_INVALID_SOCKET;
+@@ -2830,7 +2837,12 @@
+         {
+             memcpy(candidate_remote->addr, candidate_stun->addr, sizeof(candidate_stun->addr));
+             // Local port is used externally so don't make duplicate STUN candidate since STATIC candidate will have same ip and port number
+-            uint16_t stun_port = candidate_stun->port;
++            uint16_t stun_port = candidate_stun->port;
++            PSN_TRACE(session->log, CHIAKI_LOG_INFO, "STUN mapping: local port preserved=%s, measured increment=%d, measured random=%s",
++                    local_port == stun_port ? "yes" : "no", (int)session->stun_allocation_increment,
++                    session->stun_random_allocation ? "yes" : "no");
++            if (psn_force_probe_policy(session->force_port_guessing, &session->stun_allocation_increment, &session->stun_random_allocation))
++                PSN_TRACE(session->log, CHIAKI_LOG_INFO, "Forced probing enabled independently of measured port preservation");
+             if(session->stun_allocation_increment != 0)
+             {
+                 Candidate original_candidates[3];
+@@ -3089,7 +3101,9 @@
+     }
+     memcpy(&session->local_candidates[0], candidate_local, sizeof(Candidate));
+     // either STUN candidate if it exists, else STATIC candidate
+-    memcpy(&session->local_candidates[1], &msg.conn_request->candidates[0], sizeof(Candidate));
++    memcpy(&session->local_candidates[1], &msg.conn_request->candidates[0], sizeof(Candidate));
++    PSN_TRACE(session->log, CHIAKI_LOG_INFO, "Local offer prepared: candidates=%zu, probe policy=%s",
++            (size_t)msg.conn_request->num_candidates, session->stun_random_allocation ? "random" : "normal");
+ 
+ cleanup:
+     if(err == CHIAKI_ERR_SUCCESS)

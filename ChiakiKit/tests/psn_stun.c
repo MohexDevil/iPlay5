@@ -110,6 +110,18 @@ static void exercise(Query query, const Mapping *mappings, size_t count)
 
 int main(void)
 {
+	// Regression for the reported recovery trace: increment=0, random=no.
+	int32_t increment = 0;
+	bool random = false;
+	assert(!psn_force_probe_policy(false, &increment, &random));
+	assert(increment == 0 && !random);
+	assert(psn_force_probe_policy(true, &increment, &random));
+	assert(increment != 0 && random);
+	assert(!psn_force_probe_policy(true, &increment, &random));
+	increment = 4; random = false;
+	assert(psn_force_probe_policy(true, &increment, &random));
+	assert(increment == 4 && random);
+	puts("Forced-probe policy regression passed for preserved and predictable ports");
 	const char *unusable[] = {"", "0.1.2.3", "127.0.0.1", "169.254.1.2", "172.31.255.255",
 		"192.168.1.2", "100.127.255.255", "192.0.2.3", "198.19.0.1", "224.0.0.1", "255.255.255.255"};
 	const char *usable[] = {"100.63.255.255", "100.128.0.0", "172.15.1.1", "172.32.1.1",

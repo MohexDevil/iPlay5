@@ -6,6 +6,8 @@
 #include <chiaki/log.h>
 #include <chiaki/time.h>
 #include <inttypes.h>
+#include <stdbool.h>
+#include <stdint.h>
 
 // Use only fixed labels, numeric metadata and Chiaki error names. The bridge drops
 // all other PSN logs, which can include peer-supplied text and credential dumps.
@@ -31,6 +33,16 @@ static inline void psn_trace_http(ChiakiLog *log, const char *stage,
 {
 	PSN_TRACE(log, status == 200 ? CHIAKI_LOG_INFO : CHIAKI_LOG_ERROR,
 		"%s HTTP=%d RP-Application-Reason=0x%08" PRIx32, stage, status, reason);
+}
+
+// The explicit recovery strategy must actually advertise guesses and open probe sockets,
+// even when sampled STUN ports happen to match. Normal negotiation is untouched.
+static inline bool psn_force_probe_policy(bool force, int32_t *increment, bool *random_allocation)
+{
+	if (!force || *random_allocation) return false;
+	*random_allocation = true;
+	if (*increment == 0) *increment = 1;
+	return true;
 }
 
 #endif
