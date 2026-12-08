@@ -40,9 +40,9 @@ struct StreamSettingsForm: View {
 		}
 
 		Section {
-			Toggle("Fast PSN connection", isOn: $settings.fastPSNConnect)
+			Toggle("Fast PSN reconnect", isOn: $settings.fastPSNConnect)
 		} footer: {
-			Text("Tries adaptive STUN first without waiting for local UPnP discovery. If the UDP tunnel fails, falls back to the original UPnP and forced-guessing strategies. Shorter settings-reconnect delays after clean shutdown. On difficult networks fallback can take longer; turn off for the original connection order. Applies to the next connection.")
+			Text("Uses the compatible two-strategy PSN connection order. Avoids a redundant third negotiation. Shorter settings-reconnect delays after clean shutdown and one automatic retry for an initial CTRL startup failure. Copy live connection logs even before the stream starts. Turning off restores the longer settings delay and disables the initial CTRL retry.")
 		}
 
 		Section {

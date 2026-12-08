@@ -788,6 +788,7 @@ struct StreamView: View {
 			VStack(spacing: 12) {
 				ProgressView().controlSize(.large)
 				Text("Connecting to \(console.name)…").foregroundStyle(.secondary)
+				connectionProgress(session)
 				Button { dismiss() } label: { gamepadLabel("Cancel", gamepad.cancelSymbol) }.buttonStyle(.bordered)
 			}
 		case .streaming where session.goingToSleep, .consoleAsleep:
@@ -828,7 +829,8 @@ struct StreamView: View {
 			VStack(spacing: 12) {
 				ProgressView().controlSize(.large)
 				Text("Connection lost. Reconnecting…").font(.headline)
-				Text("Attempt \(attempt) of \(StreamSession.maxReconnectAttempts)").foregroundStyle(.secondary)
+				Text("Attempt \(attempt) of \(console.psnDeviceUID != nil ? 1 : StreamSession.maxReconnectAttempts)").foregroundStyle(.secondary)
+				connectionProgress(session)
 				Button { dismiss() } label: { gamepadLabel("Cancel", gamepad.cancelSymbol) }.buttonStyle(.bordered)
 			}
 			.padding(24)
@@ -837,6 +839,7 @@ struct StreamView: View {
 			VStack(spacing: 12) {
 				ProgressView().controlSize(.large)
 				Text("Reconnecting with new settings…").font(.headline)
+				connectionProgress(session)
 				if attempt > 1 {
 					Text("\(console.name) isn't ready yet. Attempt \(attempt)").foregroundStyle(.secondary)
 				}
@@ -871,6 +874,24 @@ struct StreamView: View {
 			}
 			.padding(24)
 			.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+		}
+	}
+
+	private func connectionProgress(_ session: StreamSession) -> some View {
+		VStack(spacing: 8) {
+			TimelineView(.periodic(from: .now, by: 1)) { _ in
+				Text(session.connectionProgressText)
+					.font(.caption).foregroundStyle(.secondary)
+					.multilineTextAlignment(.center).frame(maxWidth: 420)
+			}
+			Button {
+				UIPasteboard.general.setItems([["public.utf8-plain-text": session.connectionLogText]], options: [.localOnly: true])
+				copiedConnectionLogs = true
+			} label: {
+				Label(copiedConnectionLogs ? "Connection Logs Copied" : "Copy Connection Logs",
+					systemImage: copiedConnectionLogs ? "checkmark" : "doc.on.doc")
+			}
+			.buttonStyle(.bordered)
 		}
 	}
 
@@ -1161,10 +1182,12 @@ private struct StatsOverlay: View {
 		let hz = stats.displayHz > 0 ? " @\(Int(stats.displayHz))Hz" : ""
 		var items = [
 			Item(label: "", value: "\(stats.width)×\(stats.height) \(codec)"),
-			Item(label: "PS5 fps", value: "\(Int(stats.fps.rounded()))"),
+			Item(label: "stream fps", value: "\(Int(stats.fps.rounded()))"),
+			Item(label: "game fps est.", value: stats.estimatedGameFPS.map { "~\(Int($0.rounded()))" } ?? "–"),
 			Item(label: "display fps", value: (stats.presentedFPS.map { "\(Int($0.rounded()))" } ?? "–") + hz),
+			Item(label: "FG shown fps", value: stats.presentedGeneratedFPS.map { "\(Int($0.rounded()))" } ?? "–"),
 			Item(label: "Mbps", value: String(format: "%.1f/%d", stats.bitrateMbps, settings.bitrateMbps)),
-			Item(label: "ping", value: String(format: "%.0fms", stats.rttMs), warn: stats.rttMs > 40),
+			Item(label: "setup RTT", value: String(format: "%.0fms", stats.rttMs), warn: stats.rttMs > 40),
 			Item(label: "loss", value: String(format: "%.1f%%", lossPercent), warn: lossPercent >= 1),
 			Item(label: "dec", value: String(format: "%.1fms", stats.decodeMs)),
 		]
@@ -1188,7 +1211,7 @@ private struct StatsOverlay: View {
 			if stats.frameGenActive {
 				var fg = String(format: "+%d %.1fms", stats.generatedFPS, stats.generateMs)
 				if let status = stats.frameGenStatus, !status.isEmpty { fg += " \(status)" }
-				items.append(Item(label: "FG", value: fg))
+				items.append(Item(label: "FG made", value: fg))
 				addCounter(&items, "skip/rep", stats.skippedFrames, stats.repeatedFrames)
 			} else {
 				items.append(Item(label: "FG", value: "off (render policy)", warn: true))

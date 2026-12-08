@@ -7,6 +7,8 @@ struct StreamStats: Equatable {
 	var fps: Double = 0
 	/// Drawables actually presented (GPU completions on simulator only).
 	var presentedFPS: Double?
+	var estimatedGameFPS: Double?
+	var presentedGeneratedFPS: Double?
 	var renderQueueDepth = 0
 	var gpuQueueDepth = 0
 	var latencyDrops = 0
@@ -119,7 +121,9 @@ final class StreamSession {
 	@ObservationIgnored private var handle: OpaquePointer?
 	@ObservationIgnored private var psnConnectTask: Task<Void, Never>?
 	@ObservationIgnored private var connectionTrace: ConnectionTrace
-	var connectionLogText: String { connectionTrace.report() }
+	@ObservationIgnored private var previousConnectionLogs: [String] = []
+	var connectionLogText: String { (previousConnectionLogs + [connectionTrace.report()]).joined(separator: "\n--- Previous / next attempt ---\n\n") }
+	var connectionProgressText: String { connectionTrace.progress() }
 	@ObservationIgnored private var connectionRef: Unmanaged<Connection>?
 	/// Bumped on every teardown, so late events from an old connection are ignored
 	@ObservationIgnored private var connectionID = 0
@@ -129,6 +133,7 @@ final class StreamSession {
 	@ObservationIgnored private var previousLatencySample: StreamStats?
 	@ObservationIgnored private var lastGenerated = 0
 	@ObservationIgnored private var lastPresented = 0
+	@ObservationIgnored private var lastPresentedGenerated = 0
 	@ObservationIgnored private var lastPresentationSample = ProcessInfo.processInfo.systemUptime
 	@ObservationIgnored private var lastSkipped = 0
 	@ObservationIgnored private var lastRepeated = 0
@@ -235,7 +240,11 @@ final class StreamSession {
 	// MARK: - Lifecycle
 
 	func start() {
-		guard handle == nil, psnConnectTask == nil else { return }
+		guard handle == nil else { return }
+		if psnConnectTask != nil {
+			startAfterShutdown = true
+			return
+		}
 		// A reconnect that came due while the user is in another app waits for them to come back
 		if backgrounded {
 			resumeInForeground = true
@@ -250,6 +259,10 @@ final class StreamSession {
 			if latest.host != console.host { log.notice("Console address changed since the stream screen opened, using the new one") }
 			console = latest
 		}
+		if reconnectAttempt > 0 {
+			previousConnectionLogs.append(connectionTrace.report())
+			previousConnectionLogs = Array(previousConnectionLogs.suffix(3))
+		} else { previousConnectionLogs.removeAll() }
 		let trace = ConnectionTrace(isPSN: console.psnDeviceUID != nil)
 		trace.add("Connecting")
 		connectionTrace = trace
@@ -282,7 +295,9 @@ final class StreamSession {
 		renderer.resetSmoothing()
 		renderer.setPaused(paused)
 		lastGenerated = renderer.generatedFrames
-		lastPresented = renderer.presentedFrames
+		let presentation = renderer.presentationCounts
+		lastPresented = presentation.total
+		lastPresentedGenerated = presentation.generated
 		lastPresentationSample = ProcessInfo.processInfo.systemUptime
 		lastSkipped = renderer.skippedFrames
 		lastRepeated = renderer.repeatedFrames
@@ -303,7 +318,9 @@ final class StreamSession {
 		config.verbose_log = false
 		config.enable_takion_v20 = settings.takionV20
 		config.network_smoothing = settings.effectiveNetworkSmoothing
-		config.prefer_stun_only_first = settings.fastPSNConnect
+		// Use the original compatible two-strategy order; the extra STUN-only
+		// attempt in fast mode could add a full failed PSN negotiation.
+		config.prefer_stun_only_first = false
 		withUnsafeMutableBytes(of: &config.regist_key) { _ = console.registKey.prefix(16).copyBytes(to: $0) }
 		withUnsafeMutableBytes(of: &config.rp_key) { _ = console.rpKey.prefix(16).copyBytes(to: $0) }
 
@@ -388,6 +405,10 @@ final class StreamSession {
 				defer {
 					retained.release()
 					self.psnConnectTask = nil
+					if self.startAfterShutdown, self.shutdownsInFlight == 0, !self.backgrounded {
+						self.startAfterShutdown = false
+						self.start()
+					}
 				}
 				do {
 					trace.add("PSN OAuth validation started")
@@ -1018,7 +1039,8 @@ final class StreamSession {
 			} else {
 				connectionTrace.add("Disconnect reason \(code)", failed: wasError)
 			}
-			// Only retry a connection that was working (or a retry that just failed)
+			// Allow one bounded fresh retry for an initial CTRL startup failure,
+			// in addition to normal recovery of an established stream.
 			let wasPlaying: Bool
 			switch state {
 			case .streaming, .reconnecting: wasPlaying = true
@@ -1029,7 +1051,7 @@ final class StreamSession {
 			if goingToSleep {
 				// The console closed the connection because we put it to sleep
 				finishSleep()
-			} else if case .applyingSettings = state, Self.isRetryableForSettings(quitReason: code) {
+			} else if case .applyingSettings = state, Self.isRetryableForSettings(quitReason: code), reconnectAttempt < Self.maxReconnectAttempts {
 				// e.g. the console still thinks the old connection is in use: keep trying
 				reconnectAttempt += 1
 				let attempt = reconnectAttempt
@@ -1038,7 +1060,15 @@ final class StreamSession {
 				let work = DispatchWorkItem { [weak self] in self?.start() }
 				reconnectWork = work
 				DispatchQueue.main.asyncAfter(deadline: .now() + ConnectionRetryTiming.settingsDelay(attempt: reconnectAttempt, fast: settings.fastPSNConnect), execute: work)
-			} else if wasError, wasPlaying, Self.isRetryable(quitReason: code), reconnectAttempt < Self.maxReconnectAttempts {
+			} else if console.psnDeviceUID != nil, settings.fastPSNConnect, !wasPlaying,
+				(code == 7 || code == 8), reconnectAttempt == 0, case .connecting = state {
+				reconnectAttempt = 1
+				state = .reconnecting(attempt: 1)
+				connectionTrace.add("Initial CTRL startup failed; one fresh session retry")
+				let work = DispatchWorkItem { [weak self] in self?.start() }
+				reconnectWork = work
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+			} else if wasError, wasPlaying, Self.isRetryable(quitReason: code), reconnectAttempt < (console.psnDeviceUID != nil ? 1 : Self.maxReconnectAttempts) {
 				reconnectAttempt += 1
 				let attempt = reconnectAttempt
 				log.notice("Connection lost (\(message ?? "?", privacy: .public)), reconnect attempt \(attempt)")
@@ -1175,8 +1205,10 @@ final class StreamSession {
 	private func updateStats() {
 		guard let decoder else { return }
 		let decoded = decoder.decodedFrames
+		let now = ProcessInfo.processInfo.systemUptime
+		let elapsed = now - lastPresentationSample
 		var s = StreamStats()
-		s.fps = Double(decoded - lastDecoded)
+		s.fps = FrameRateMetrics.rate(delta: decoded - lastDecoded, elapsed: elapsed) ?? 0
 		lastDecoded = decoded
 		if let handle {
 			s.bitrateMbps = ck_session_measured_bitrate_mbps(handle)
@@ -1211,17 +1243,18 @@ final class StreamSession {
 		if settings.statsMode == .advanced { s.audioOutput = audio.outputDescription }
 		s.displayHz = renderer?.displayHz ?? 0
 		if let renderer {
-			let now = ProcessInfo.processInfo.systemUptime
-			let presented = renderer.presentedFrames
+			let presentation = renderer.presentationCounts
 			let latency = renderer.latencyStats
 			s.renderQueueDepth = latency.queued
 			s.gpuQueueDepth = latency.gpuQueued
 			s.latencyDrops = latency.dropped
 			s.renderToScreenMs = latency.renderMs
 			s.renderGPUMs = latency.gpuMs
-			let elapsed = now - lastPresentationSample
-			if elapsed > 0 { s.presentedFPS = Double(max(0, presented - lastPresented)) / elapsed }
-			lastPresented = presented
+			s.presentedFPS = FrameRateMetrics.rate(delta: presentation.total - lastPresented, elapsed: elapsed)
+			s.presentedGeneratedFPS = FrameRateMetrics.rate(delta: presentation.generated - lastPresentedGenerated, elapsed: elapsed)
+			s.estimatedGameFPS = FrameRateMetrics.estimatedGameFPS(streamFPS: s.fps, alternatingRepeats: renderer.detectedAlternatingRepeats)
+			lastPresented = presentation.total
+			lastPresentedGenerated = presentation.generated
 			lastPresentationSample = now
 			s.frameGenActive = frameGenerationActive
 			s.generatedFPS = renderer.generatedFrames - lastGenerated

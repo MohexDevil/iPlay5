@@ -143,3 +143,15 @@ struct AdaptiveLatencyController {
 		return true
 	}
 }
+
+/// FPS from real elapsed time rather than assuming the timer ran exactly once per second.
+enum FrameRateMetrics {
+	static func rate(delta: Int, elapsed: Double) -> Double? {
+		guard elapsed.isFinite, elapsed > 0 else { return nil }
+		return Double(max(0, delta)) / elapsed
+	}
+	static func estimatedGameFPS(streamFPS: Double, alternatingRepeats: Bool) -> Double? {
+		guard alternatingRepeats, streamFPS.isFinite, streamFPS > 0 else { return nil }
+		return streamFPS / 2
+	}
+}

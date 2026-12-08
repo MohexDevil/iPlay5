@@ -113,3 +113,10 @@ for _ in 0..<7 { precondition(!automatic.sample(networkUnstable: false, presenta
 precondition(automatic.sample(networkUnstable: false, presentationPressure: false, gpuHeadroom: true))
 precondition(automatic.profile == .qualityPriority)
 print("Verified automatic latency transitions, hysteresis, GPU headroom and network precedence.")
+
+precondition(FrameRateMetrics.rate(delta: 60, elapsed: 1.2) == 50)
+precondition(FrameRateMetrics.rate(delta: -1, elapsed: 1) == 0)
+precondition(FrameRateMetrics.rate(delta: 30, elapsed: 0) == nil)
+precondition(FrameRateMetrics.estimatedGameFPS(streamFPS: 60, alternatingRepeats: true) == 30)
+precondition(FrameRateMetrics.estimatedGameFPS(streamFPS: 60, alternatingRepeats: false) == nil)
+print("Verified actual elapsed FPS and conservative game cadence estimate.")

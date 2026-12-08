@@ -279,7 +279,7 @@ struct StreamSettings: Codable, Equatable {
 	/// The session chooses a live profile without mutating saved picture settings.
 	var automaticLatency: Bool = true
 	var effectiveLatencyProfile: LatencyProfile { latencyProfile }
-	/// Try adaptive STUN without local UPnP first; retain the compatible recovery paths.
+	/// Shorter reconnect delays and a bounded initial CTRL recovery; preserve compatible PSN negotiation.
 	var fastPSNConnect: Bool = true
 	var effectiveUpscaling: UpscalingMode { upscaling }
 	// Explicit network preference is independent of the rendering latency profile.

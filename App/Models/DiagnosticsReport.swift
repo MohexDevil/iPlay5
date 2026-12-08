@@ -128,6 +128,13 @@ final class ConnectionTrace: @unchecked Sendable {
 		}
 	}
 
+	func progress() -> String {
+		lock.withLock {
+			let elapsed = max(0, Int(ProcessInfo.processInfo.systemUptime - started))
+			return "\(elapsed)s · \(lines.last ?? "Preparing connection")"
+		}
+	}
+
 	func failure() -> String? {
 		lock.withLock { lastFailure }
 	}

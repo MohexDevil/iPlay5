@@ -131,6 +131,10 @@ final class MetalRenderer {
 	/// Frames presented (stats)
 	private var presentedCount = 0
 	var presentedFrames: Int { lock.withLock { presentedCount } }
+	private var presentedGeneratedCount = 0
+	private var alternatingRepeatsDetected = false
+	var presentationCounts: (total: Int, generated: Int) { lock.withLock { (presentedCount, presentedGeneratedCount) } }
+	var detectedAlternatingRepeats: Bool { lock.withLock { alternatingRepeatsDetected } }
 	/// Frames made by frame generation, and skipped because we were behind (stats)
 	private(set) var generatedFrames = 0
 	private(set) var skippedFrames = 0
@@ -254,6 +258,7 @@ final class MetalRenderer {
 			lastPresentationAt = 0
 			lastRenderToScreenMs = nil
 			lastRealGPUMs = nil
+			alternatingRepeatsDetected = false
 			screenshotFrame = nil
 			return pacer
 		}?.reset()
@@ -408,7 +413,7 @@ final class MetalRenderer {
 			dropRepeats = false
 			lastNewFrameAt = 0
 			lostSinceNew = false
-			lock.withLock { self.generateMs = 0 }
+			lock.withLock { self.generateMs = 0; self.alternatingRepeatsDetected = false }
 		}
 		if let capture {
 			let name =
@@ -602,7 +607,7 @@ final class MetalRenderer {
 					}
 					let seq = capture?.reserve(.generated, pair: realFrames)
 					if let seq { capturedGenerated = (seq, outLuma, outChroma) }
-					track(drawable, in: commandBuffer, captureSeq: seq, capture: capture)
+					track(drawable, in: commandBuffer, captureSeq: seq, capture: capture, renderGeneration: streamGeneration, isGenerated: true)
 					commandBuffer.present(drawable)
 					commandBuffer.commit()
 					generatedFrames += 1
@@ -683,9 +688,11 @@ final class MetalRenderer {
 		let changes = ((repeatHistory ^ (repeatHistory >> 1)) & 0x7FFF).nonzeroBitCount
 		if !dropRepeats, changes >= 12 {
 			dropRepeats = true
+			lock.withLock { alternatingRepeatsDetected = true }
 			log.notice("Frame gen: stream repeats frames (30 fps game), dropping repeats")
 		} else if dropRepeats, changes < 8 {
 			dropRepeats = false
+			lock.withLock { alternatingRepeatsDetected = false }
 			log.notice("Frame gen: stream stopped repeating frames, showing every frame")
 		}
 	}
@@ -863,7 +870,7 @@ final class MetalRenderer {
 	private func track(
 		_ drawable: CAMetalDrawable, in commandBuffer: MTLCommandBuffer, captureSeq: Int? = nil,
 		capture: FrameCapture? = nil, renderStartedAt: CFTimeInterval? = nil,
-		renderGeneration: Int? = nil
+		renderGeneration: Int? = nil, isGenerated: Bool = false
 	) {
 		lock.withLock { inFlight += 1; gpuPending += 1 }
 		commandBuffer.addCompletedHandler { [weak self] _ in
@@ -878,8 +885,9 @@ final class MetalRenderer {
 			guard let self else { return }
 			self.lock.withLock {
 				self.inFlight -= 1
-				if result.status == .completed {
+				if result.status == .completed, renderGeneration == self.streamGeneration {
 					self.presentedCount += 1
+					if isGenerated { self.presentedGeneratedCount += 1 }
 					self.lastPresentationAt = CACurrentMediaTime()
 					if let renderStartedAt, renderGeneration == self.streamGeneration {
 						self.lastRenderToScreenMs = max(0, (self.lastPresentationAt - renderStartedAt) * 1000)
@@ -894,8 +902,9 @@ final class MetalRenderer {
 			guard let self else { return }
 			self.lock.withLock {
 				self.inFlight -= 1
-				if shown.presentedTime > 0 {
+				if shown.presentedTime > 0, renderGeneration == self.streamGeneration {
 					self.presentedCount += 1
+					if isGenerated { self.presentedGeneratedCount += 1 }
 					self.lastPresentationAt = CACurrentMediaTime()
 					if let renderStartedAt, renderGeneration == self.streamGeneration {
 						self.lastRenderToScreenMs = max(0, (shown.presentedTime - renderStartedAt) * 1000)
