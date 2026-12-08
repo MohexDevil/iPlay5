@@ -56,3 +56,5 @@ The stream stays connected while you're in another app. The picture and controll
 ## Quality + Latency Priority
 
 The latency toggle changes client rendering policy, not the requested stream bitrate or the network route. Auto bitrate remains an independent user choice. For a fixed bitrate, turn Auto bitrate off separately. Congestion or long-distance propagation can still produce high ping and loss; this mode cannot guarantee low latency without sufficient bandwidth.
+
+Network smoothing is available with every rendering profile, including Quality + Latency Priority. Takion v20 remains independently selectable and the PS5 determines whether v20 is accepted. Neither switch changes configured video quality.

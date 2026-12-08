@@ -27,7 +27,6 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		}
 	}
 	var allowsInterpolation: Bool { self != .ultraLow }
-	var allowsNetworkSmoothing: Bool { self != .ultraLow && self != .qualityLowLatency && self != .native && self != .qualityPriority }
 	/// Keep the requested 4K path for both real and interpolated pictures.
 	var locks4K: Bool { self == .qualityLowLatency }
 	var preservesUpscaling: Bool { self == .native || self == .qualityPriority || locks4K }

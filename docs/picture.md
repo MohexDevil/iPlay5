@@ -65,7 +65,7 @@ Stats sit in the black bar above the picture when there is one, or float over th
 
 ## Native Low Latency (Build 14)
 
-One fixed latency policy replaces the old profile picker. Native (Spatial) is the default after a one-time migration; explicit upscaling choices made afterwards are retained. Native Fit scales the full image to the visible 16:9 area; Native Zoom to fill crops the source before scaling to the physical drawable. Fill loses some picture at the edges. Manual 4K remains available with the same queue policy. Extra network smoothing is disabled. Frame Generation remains optional and costs roughly half a frame of delay; interpolation or decoded frames may be skipped under load. Unsupported hardware or a failed scaler uses the existing renderer fallback. Actual latency, thermal behavior and performance require physical-device testing. The stream remains up to 1080p60.
+One fixed latency policy replaces the old profile picker. Native (Spatial) is the default after a one-time migration; explicit upscaling choices made afterwards are retained. Native Fit scales the full image to the visible 16:9 area; Native Zoom to fill crops the source before scaling to the physical drawable. Fill loses some picture at the edges. Manual 4K remains available with the same queue policy. Extra network smoothing is optional and independent of the rendering profile. Frame Generation remains optional and costs roughly half a frame of delay; interpolation or decoded frames may be skipped under load. Unsupported hardware or a failed scaler uses the existing renderer fallback. Actual latency, thermal behavior and performance require physical-device testing. The stream remains up to 1080p60.
 
 ## Quality + Latency Priority
 
@@ -74,3 +74,7 @@ The optional latency switch preserves the configured stream resolution, frame ra
 ## Adaptive Frame Generation
 
 Enabling FG requests the fastest supported refresh on the actual stream window. The renderer checks the display cadence against the interval between distinct game frames, not merely the configured stream FPS. A 30 FPS game can be interpolated on a 60 Hz panel while a 60 FPS game needs 120 Hz to show every interpolated frame. FG stays enabled and waits for eligible pairs; it does not reduce source FPS, resolution, bitrate, or upscaling. iOS can limit physical refresh; generated frames may be skipped due to GPU pressure or network gaps.
+
+## Independent network controls
+
+Smooth network hiccups and Takion v20 can be selected independently with any rendering mode. The network smoothing choice is passed unchanged to the transport and frame pacer; it can add buffering delay during network instability. The latency-priority switch affects rendering only. Toggling network smoothing or Takion reconnects the stream.

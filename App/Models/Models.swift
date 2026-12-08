@@ -279,7 +279,8 @@ struct StreamSettings: Codable, Equatable {
 	var prioritizeLatency: Bool = false
 	var effectiveLatencyProfile: LatencyProfile { prioritizeLatency ? .qualityPriority : latencyProfile }
 	var effectiveUpscaling: UpscalingMode { upscaling }
-	var effectiveNetworkSmoothing: Bool { networkSmoothing && effectiveLatencyProfile.allowsNetworkSmoothing }
+	// Explicit network preference is independent of the rendering latency profile.
+	var effectiveNetworkSmoothing: Bool { networkSmoothing }
 	var statsMode: StatsMode = .off
 	/// Phone gyro for virtual controls and controllers without motion sensors (e.g. Backbone)
 	var phoneMotion: Bool = true

@@ -21,7 +21,7 @@ precondition(smart.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 2,
 precondition(smart.shouldDropDecodedFrame(gpuPending: 2, presentationPending: 0, recentPresentation: false, capturing: false))
 precondition(!smart.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 3, recentPresentation: false, capturing: false))
 precondition(!smart.shouldDropDecodedFrame(gpuPending: 3, presentationPending: 3, recentPresentation: true, capturing: true))
-precondition(!ultra.allowsInterpolation && !ultra.allowsNetworkSmoothing)
+precondition(!ultra.allowsInterpolation)
 precondition(!ultra.allowsGeneratedFrame(inFlight: 0))
 precondition(ultra.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: false, capturing: false))
 precondition(!ultra.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 1, recentPresentation: false, capturing: false))
@@ -31,7 +31,7 @@ precondition(!quality.allowsGeneratedFrame(inFlight: 2))
 print("Verified latency policy, queue thresholds, stale presentation recovery and frame capture behavior.")
 
 let fixed = LatencyProfile.qualityLowLatency
-precondition(fixed.locks4K && fixed.allowsInterpolation && !fixed.allowsNetworkSmoothing)
+precondition(fixed.locks4K && fixed.allowsInterpolation)
 precondition(!smart.locks4K && !ultra.locks4K && !quality.locks4K)
 precondition(!fixed.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 0, recentPresentation: true, capturing: false))
 precondition(fixed.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: true, capturing: false))
@@ -45,7 +45,7 @@ precondition(!fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
 print("Verified fixed 4K low-latency policy and interpolation queue limits.")
 
 let native = LatencyProfile.native
-precondition(native.preservesUpscaling && !native.locks4K && native.allowsInterpolation && !native.allowsNetworkSmoothing)
+precondition(native.preservesUpscaling && !native.locks4K && native.allowsInterpolation)
 precondition(native.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: true, capturing: false))
 precondition(!native.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(!native.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
@@ -63,7 +63,7 @@ precondition(NativeRenderGeometry.make(source: source, display: SIMD2(0, 1320), 
 print("Verified native fit/fill geometry and fixed low-latency policy.")
 
 let priority = LatencyProfile.qualityPriority
-precondition(priority.preservesUpscaling && priority.allowsInterpolation && !priority.allowsNetworkSmoothing)
+precondition(priority.preservesUpscaling && priority.allowsInterpolation)
 precondition(priority.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(!priority.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(priority.allowsInterpolationBudget(realGPUMs: 3, generationMs: 4, frameInterval: 1.0 / 60))

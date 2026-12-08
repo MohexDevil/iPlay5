@@ -23,7 +23,7 @@ struct StreamSettingsForm: View {
 			Toggle("Prioritize latency", isOn: $settings.prioritizeLatency)
 			LabeledContent("Performance", value: settings.effectiveLatencyProfile.label)
 		} footer: {
-			Text("Latency priority keeps your selected resolution, FPS, bitrate, codec, HDR and MetalFX. It prioritizes real frames over queued work and skips generated frames when the GPU budget is tight. No reconnect is needed to switch modes. Motion can be less smooth under load; network ping itself cannot be reduced by this setting.")
+			Text("Latency priority keeps your selected resolution, FPS, bitrate, codec, HDR and MetalFX. It prioritizes real frames over queued work and skips generated frames when the GPU budget is tight. No reconnect is needed to switch modes. Motion can be less smooth under load. Smooth network hiccups and Takion v20 remain independent options; network ping itself cannot be reduced by this setting.")
 		}
 
 		Section {
@@ -525,12 +525,11 @@ struct NetworkSettingsSections: View {
 
 	var body: some View {
 		Section {
-			Toggle("Smooth network hiccups", isOn: .constant(false))
-				.disabled(true)
+			Toggle("Smooth network hiccups", isOn: $settings.networkSmoothing)
 		} header: {
 			Text(customConsoleName.map { "Network for \($0)" } ?? "Network")
 		} footer: {
-			Text("Extra network smoothing is disabled in Native Low Latency to avoid holding video frames.")
+			Text("Optional in every rendering mode, including latency priority. Helps tolerate late packets and uneven arrival at the cost of added buffering when the network is unstable. Changing this reconnects the stream. It does not change resolution, bitrate, codec or upscaling.")
 		}
 
 		Section {
