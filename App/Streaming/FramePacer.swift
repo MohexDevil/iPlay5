@@ -23,7 +23,7 @@ final class FramePacer {
 	private static let underrunWindow: CFTimeInterval = 3
 	/// Calm for this long: hold one frame fewer
 	private var calmTime: CFTimeInterval = 10
-	private var depthLimit = Self.maxDepth
+	private var depthLimit = FramePacer.maxDepth
 
 	private struct Entry {
 		let pixelBuffer: CVPixelBuffer

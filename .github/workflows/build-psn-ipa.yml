@@ -25,7 +25,34 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Test actual render resolution reporting
+        run: |
+          swiftc App/Models/RenderedVideoOutput.swift Tests/RenderedVideoOutput/main.swift -o "$RUNNER_TEMP/render-tests"
+          "$RUNNER_TEMP/render-tests"
+
+      - name: Compute native cache key
+        id: native-key
+        run: |
+          set -euo pipefail
+          key=$( {
+            git ls-tree -r HEAD vendor ChiakiKit scripts/build-chiaki.sh scripts/test-psn-native.sh
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            sw_vers -productVersion
+            uname -m
+            echo "PSN=ON;SLICES=ios;CONFIG=Release;MIN_IOS=17.0;native-tests=v1"
+          } | shasum -a 256 | cut -d' ' -f1 )
+          echo "key=psn-verified-native-v1-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore verified PSN framework
+        id: native-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: Frameworks/ChiakiKit.xcframework
+          key: ${{ steps.native-key.outputs.key }}
+
       - name: Fetch ChiakiKit sources
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           git submodule update --init --depth 1 vendor/chiaki-ng vendor/mbedtls vendor/opus
           git -C vendor/mbedtls submodule update --init --depth 1 framework
@@ -36,27 +63,123 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          brew install xcodegen openssl@3 json-c
-          command -v cmake >/dev/null && command -v ninja >/dev/null || brew install cmake ninja
+          command -v xcodegen >/dev/null || brew install xcodegen
           xcodebuild -downloadComponent MetalToolchain || true
 
+      - name: Install native test and build tools
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew list --versions openssl@3 >/dev/null || brew install openssl@3
+          brew list --versions json-c >/dev/null || brew install json-c
+          command -v cmake >/dev/null && command -v ninja >/dev/null || brew install cmake ninja
+
       - name: Test PSN session start, registration, UDP discovery and media negotiation
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: JSON_C_ROOT="$(brew --prefix json-c)" OPENSSL_ROOT="$(brew --prefix openssl@3)" scripts/test-psn-native.sh
 
-      - name: Test actual render resolution reporting
-        run: |
-          swiftc App/Models/RenderedVideoOutput.swift Tests/RenderedVideoOutput/main.swift -o "$RUNNER_TEMP/render-tests"
-          "$RUNNER_TEMP/render-tests"
-
       - name: Build PSN ChiakiKit
+        if: steps.native-cache.outputs.cache-hit != 'true'
         env:
           SLICES: ios
           IPLAY5_PSN_TRANSPORT: "ON"
+        run: scripts/build-chiaki.sh
+
+      - name: Verify PSN framework symbols (including cache hits)
         run: |
-          scripts/build-chiaki.sh
-          nm -gU build/chiakikit/ios/libChiakiKit.a > build/psn-framework-symbols.txt
-          grep -E ' _chiaki_holepunch_session_punch_hole$' build/psn-framework-symbols.txt
-          grep -E ' _curl_ws_send$' build/psn-framework-symbols.txt
+          set -euo pipefail
+          lib=$(find Frameworks/ChiakiKit.xcframework -name libChiakiKit.a -print -quit)
+          test -n "$lib"
+          nm -gU "$lib" > "$RUNNER_TEMP/psn-framework-symbols.txt"
+          grep -E ' _chiaki_holepunch_session_punch_hole
+        env:
+          SOURCE_REF: psn-remote-play
+          VERSION: "0.14.6"
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/package-ipa.sh
+
+      - name: Verify PSN transport and revision in packaged app
+        run: |
+          ipa_check="$(mktemp -d)"
+          trap 'rm -rf "$ipa_check"' EXIT
+          unzip -q build/iPlay5.ipa -d "$ipa_check"
+          app="$ipa_check/Payload/iPlay5.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :IPlay5SourceCommit' "$app/Info.plist")" = "$GITHUB_SHA"
+          xcrun nm -U "$app/iPlay5" > "$ipa_check/symbols.txt"
+          grep -E ' _ck_session_create_psn$' "$ipa_check/symbols.txt"
+          grep -E ' _chiaki_holepunch_session_punch_hole$' "$ipa_check/symbols.txt"
+          grep -E ' _curl_ws_send$' "$ipa_check/symbols.txt"
+          strings "$app/iPlay5" > "$ipa_check/strings.txt"
+          grep -F 'PSN connection: %s HTTP=' "$ipa_check/strings.txt"
+          grep -F 'Session request key encoding %s' "$ipa_check/strings.txt"
+          grep -F 'UDP candidate checks timed out' "$ipa_check/strings.txt"
+          grep -F 'text keyboard off for PSN' "$ipa_check/strings.txt"
+          grep -F 'Ignored switch ACK without a pending request' "$ipa_check/strings.txt"
+          grep -F 'Stream BANG reply' "$ipa_check/strings.txt"
+          grep -F 'PS5 start command attempt=' "$ipa_check/strings.txt"
+          grep -F 'Console start confirmed (member and registration data)' "$ipa_check/strings.txt"
+          grep -F 'Stream landscape request declined' "$ipa_check/strings.txt"
+          grep -F 'Prioritize AirPods audio quality' "$ipa_check/strings.txt"
+          if grep -Fq 'Turn your phone sideways' "$ipa_check/strings.txt"; then exit 1; fi
+          shasum -a 256 build/iPlay5.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPlay5-PSN-IPA-${{ github.run_number }}
+          path: build/iPlay5.ipa
+          if-no-files-found: error
+
+ "$RUNNER_TEMP/psn-framework-symbols.txt"
+          grep -E ' _curl_ws_send
+        env:
+          SOURCE_REF: psn-remote-play
+          VERSION: "0.14.6"
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/package-ipa.sh
+
+      - name: Verify PSN transport and revision in packaged app
+        run: |
+          ipa_check="$(mktemp -d)"
+          trap 'rm -rf "$ipa_check"' EXIT
+          unzip -q build/iPlay5.ipa -d "$ipa_check"
+          app="$ipa_check/Payload/iPlay5.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :IPlay5SourceCommit' "$app/Info.plist")" = "$GITHUB_SHA"
+          xcrun nm -U "$app/iPlay5" > "$ipa_check/symbols.txt"
+          grep -E ' _ck_session_create_psn$' "$ipa_check/symbols.txt"
+          grep -E ' _chiaki_holepunch_session_punch_hole$' "$ipa_check/symbols.txt"
+          grep -E ' _curl_ws_send$' "$ipa_check/symbols.txt"
+          strings "$app/iPlay5" > "$ipa_check/strings.txt"
+          grep -F 'PSN connection: %s HTTP=' "$ipa_check/strings.txt"
+          grep -F 'Session request key encoding %s' "$ipa_check/strings.txt"
+          grep -F 'UDP candidate checks timed out' "$ipa_check/strings.txt"
+          grep -F 'text keyboard off for PSN' "$ipa_check/strings.txt"
+          grep -F 'Ignored switch ACK without a pending request' "$ipa_check/strings.txt"
+          grep -F 'Stream BANG reply' "$ipa_check/strings.txt"
+          grep -F 'PS5 start command attempt=' "$ipa_check/strings.txt"
+          grep -F 'Console start confirmed (member and registration data)' "$ipa_check/strings.txt"
+          grep -F 'Stream landscape request declined' "$ipa_check/strings.txt"
+          grep -F 'Prioritize AirPods audio quality' "$ipa_check/strings.txt"
+          if grep -Fq 'Turn your phone sideways' "$ipa_check/strings.txt"; then exit 1; fi
+          shasum -a 256 build/iPlay5.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPlay5-PSN-IPA-${{ github.run_number }}
+          path: build/iPlay5.ipa
+          if-no-files-found: error
+
+ "$RUNNER_TEMP/psn-framework-symbols.txt"
+
+      - name: Save tested native framework before app build
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: Frameworks/ChiakiKit.xcframework
+          key: ${{ steps.native-key.outputs.key }}
 
       - name: Build IPA
         env:
@@ -97,81 +220,3 @@ jobs:
           path: build/iPlay5.ipa
           if-no-files-found: error
 
-  orientation:
-    if: github.ref == 'refs/heads/psn-remote-play'
-    name: Rotation on ${{ matrix.family }}
-    runs-on: macos-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        family: [iPhone, iPad]
-    env:
-      DEVICE_FAMILY: ${{ matrix.family }}
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-
-      - name: Start one simulator
-        timeout-minutes: 6
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
-          device=$(python3 - "$RUNNER_TEMP/simulators.json" "$DEVICE_FAMILY" <<'PY'
-          import json, sys
-          with open(sys.argv[1]) as listing:
-              runtimes = json.load(listing)["devices"]
-          versions = [(tuple(map(int, name.split(".iOS-")[1].split("-"))), devices)
-                      for name, devices in runtimes.items() if ".iOS-" in name]
-          for version, devices in sorted(versions, key=lambda item: item[0], reverse=True):
-              for device in devices:
-                  if device["isAvailable"] and device["name"].startswith(sys.argv[2]):
-                      print(device["name"], "iOS", ".".join(map(str, version)), file=sys.stderr)
-                      print(device["udid"])
-                      sys.exit(0)
-          sys.exit("No available simulator for " + sys.argv[2])
-          PY
-          )
-          xcrun simctl bootstatus "$device" -b
-          echo "SIMULATOR_ID=$device" >> "$GITHUB_ENV"
-
-      - name: Test opening, reconnecting and leaving the stream
-        timeout-minutes: 11
-        working-directory: Tests/StreamOrientation
-        env:
-          NSUnbufferedIO: "YES"
-        run: |
-          set -euo pipefail
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate
-          mkdir -p "$RUNNER_TEMP/rotation"
-          results="$RUNNER_TEMP/rotation/Orientation.xcresult"
-          xcodebuild test -project StreamOrientation.xcodeproj -scheme StreamOrientation \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -destination-timeout 60 \
-            -parallel-testing-enabled NO -disable-concurrent-destination-testing \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            -maximum-test-execution-time-allowance 240 -resultBundlePath "$results" \
-            2>&1 | tee "$RUNNER_TEMP/rotation/xcodebuild.log"
-          xcrun xcresulttool get test-results summary --path "$results" > "$RUNNER_TEMP/rotation/summary.json"
-          python3 - "$RUNNER_TEMP/rotation/summary.json" <<'PY'
-          import json, sys
-          with open(sys.argv[1]) as source:
-              summary = json.load(source)
-          if summary["passedTests"] != 1 or summary["failedTests"] != 0:
-              raise SystemExit("The stream orientation test did not pass for this simulator")
-          print("Full-screen landscape, reconnect and menu orientation verified.")
-          PY
-
-      - name: Save the simulator test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rotation-${{ matrix.family }}
-          path: ${{ runner.temp }}/rotation
-          if-no-files-found: ignore

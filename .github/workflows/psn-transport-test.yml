@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - psn-remote-play
+    paths:
+      - vendor/**
+      - ChiakiKit/**
+      - scripts/build-chiaki.sh
+      - .github/workflows/psn-transport-test.yml
 permissions:
   contents: read
 jobs:
