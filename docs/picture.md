@@ -69,7 +69,7 @@ One fixed latency policy replaces the old profile picker. Native (Spatial) is th
 
 ## Quality + Latency Priority
 
-The optional latency switch preserves the configured stream resolution, frame rate, bitrate, codec, HDR, upscaling, and display mode. The renderer avoids stacking GPU work and allows interpolation only when recent render and generation timings fit the frame budget. It does not intentionally downgrade MetalFX. Frame generation remains optional; fewer synthetic or decoded pictures may be displayed during overload. Debug capture retains its existing queue exemption. Switching the mode itself does not require reconnecting. Actual results must be tested on physical devices.
+The optional latency switch preserves the configured stream resolution, frame rate, bitrate, codec, HDR, upscaling, and display mode. The renderer retains the normal Native low-latency GPU queue and frame-generation policy without an extra GPU-budget gate. It does not intentionally downgrade MetalFX. Priority reduces the decoded-frame smoothing target to one frame and returns to zero after three calm seconds. Frame generation remains optional; hardware cadence, discontinuities and normal overload handling can still skip pictures. Debug capture retains its existing queue exemption. Switching the mode itself does not require reconnecting. Actual results must be tested on physical devices.
 
 ## Adaptive Frame Generation
 
@@ -77,4 +77,4 @@ Enabling FG requests the fastest supported refresh on the actual stream window. 
 
 ## Independent network controls
 
-Smooth network hiccups and Takion v20 can be selected independently with any rendering mode. The network smoothing choice is passed unchanged to the transport and frame pacer; it can add buffering delay during network instability. The latency-priority switch affects rendering only. Toggling network smoothing or Takion reconnects the stream.
+Smooth network hiccups and Takion v20 can be selected independently with any rendering mode. The network smoothing choice is passed unchanged to the transport and frame pacer; it can add buffering delay during network instability. The latency-priority switch affects the decoded-frame smoothing buffer without disabling packet recovery or changing video quality. Toggling network smoothing or Takion reconnects the stream.

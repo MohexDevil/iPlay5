@@ -58,3 +58,7 @@ The stream stays connected while you're in another app. The picture and controll
 The latency toggle changes client rendering policy, not the requested stream bitrate or the network route. Auto bitrate remains an independent user choice. For a fixed bitrate, turn Auto bitrate off separately. Congestion or long-distance propagation can still produce high ping and loss; this mode cannot guarantee low latency without sufficient bandwidth.
 
 Network smoothing is available with every rendering profile, including Quality + Latency Priority. Takion v20 remains independently selectable and the PS5 determines whether v20 is accepted. Neither switch changes configured video quality.
+
+## Build 20: quality-preserving latency priority
+
+Priority keeps all user-selected features and the same Native rendering and interpolation policy. When smoothing is enabled, the decoded-frame jitter buffer targets 0–1 frames rather than 0–2, and reduces depth after 3 calm seconds rather than 10. The native packet recovery buffer remains active and unchanged. With smoothing off, Native already avoids additional decoded-frame buffering; priority makes no extra latency claim. Severe jitter can reduce smoothness; no source bitrate, resolution or FPS is forced down. Takion negotiation and PSN transport are unchanged.

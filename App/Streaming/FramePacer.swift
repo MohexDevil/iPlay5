@@ -8,7 +8,8 @@ import QuartzCore
 /// a clump of frames after a stall) shows as uneven motion. While arrivals are uneven
 /// this holds back one or two frames and shows them on a steady clock from its own
 /// display link. Once the network has been calm for a while it steps back down, and at
-/// zero frames are drawn straight away again, with no added delay. Each frame held back
+/// zero frames are drawn straight away again, with no added delay. Latency priority limits
+/// the target to one frame and shortens the calm period. Each frame held back
 /// costs one stream frame of delay (about 17 ms at 60 fps).
 final class FramePacer {
 	static let maxDepth = 2
@@ -21,7 +22,8 @@ final class FramePacer {
 	private static let underrunEvents = 2
 	private static let underrunWindow: CFTimeInterval = 3
 	/// Calm for this long: hold one frame fewer
-	private static let calmTime: CFTimeInterval = 10
+	private var calmTime: CFTimeInterval = 10
+	private var depthLimit = Self.maxDepth
 
 	private struct Entry {
 		let pixelBuffer: CVPixelBuffer
@@ -64,9 +66,15 @@ final class FramePacer {
 	var currentDepth: Int { lock.withLock { depth } }
 	var stats: (dropped: Int, underruns: Int) { lock.withLock { (droppedFrames, underruns) } }
 
-	func configure(fps: Int, screenHz: Int) {
+	func configure(fps: Int, screenHz: Int, latencyProfile: LatencyProfile = .native) {
 		let restart = lock.withLock { () -> Bool in
 			interval = 1.0 / Double(max(fps, 1))
+			depthLimit = min(Self.maxDepth, latencyProfile.smoothingDepthLimit)
+			calmTime = latencyProfile.smoothingCalmSeconds
+			if depth > depthLimit {
+				setDepth(depthLimit, reason: "latency priority")
+				while queue.count > depth + 1 { dropOldest() }
+			}
 			let changed = self.screenHz != screenHz
 			self.screenHz = screenHz
 			return changed && thread != nil
@@ -153,9 +161,9 @@ final class FramePacer {
 				setDepth(1, reason: stall ? "a \(Int(gap * 1000)) ms stall" : "uneven frame arrival")
 				troubleTimes.removeAll()
 			}
-		} else if depth > 0, lastTrouble > 0, now - lastTrouble > Self.calmTime {
+		} else if depth > 0, lastTrouble > 0, now - lastTrouble > calmTime {
 			lastTrouble = now
-			setDepth(depth - 1, reason: "calm for \(Int(Self.calmTime)) s")
+			setDepth(depth - 1, reason: "calm for \(Int(calmTime)) s")
 		}
 	}
 
@@ -202,7 +210,7 @@ final class FramePacer {
 					lastTrouble = shows
 					underrunTimes.append(shows)
 					underrunTimes.removeAll { shows - $0 > Self.underrunWindow }
-					if underrunTimes.count >= Self.underrunEvents, depth < Self.maxDepth {
+					if underrunTimes.count >= Self.underrunEvents, depth < depthLimit {
 						setDepth(depth + 1, reason: "ran dry \(underrunTimes.count) times")
 						underrunTimes.removeAll()
 					}

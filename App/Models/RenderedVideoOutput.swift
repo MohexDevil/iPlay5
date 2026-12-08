@@ -39,10 +39,7 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		case .smart: return depth >= 2
 		case .ultraLow: return depth >= 1
 		case .quality: return false
-		case .qualityPriority:
-			// No queued GPU work; allow a presented pair to drain without stacking another pair.
-			return gpuPending >= 1 || (recentPresentation && presentationPending >= (interpolating ? 2 : 1))
-		case .qualityLowLatency, .native:
+		case .qualityLowLatency, .native, .qualityPriority:
 			// One real picture, or one real/generated pair, before dropping stale decoded pictures.
 			return depth >= (interpolating ? 2 : 1)
 		}
@@ -56,13 +53,10 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		case .qualityLowLatency, .native, .qualityPriority: return inFlight == 0 && gpuPending == 0
 		}
 	}
-	/// In latency priority, generate only if the recent GPU budget can accommodate
-	/// two full-quality draws plus interpolation without delaying the next real frame.
-	func allowsInterpolationBudget(realGPUMs: Double, generationMs: Double, frameInterval: Double) -> Bool {
-		guard self == .qualityPriority else { return true }
-		guard realGPUMs > 0, frameInterval > 0 else { return false }
-		return 2 * realGPUMs + max(0, generationMs) <= frameInterval * 1000 * 0.8
-	}
+	/// Preserve the normal full-quality renderer and FG cadence. Priority only
+	/// bounds the optional decoded-frame jitter buffer and its recovery time.
+	var smoothingDepthLimit: Int { self == .qualityPriority ? 1 : 2 }
+	var smoothingCalmSeconds: Double { self == .qualityPriority ? 3 : 10 }
 }
 
 /// Scale only the visible pixels; Fill crops the input before upscaling.

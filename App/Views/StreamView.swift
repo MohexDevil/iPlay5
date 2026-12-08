@@ -1178,6 +1178,7 @@ private struct StatsOverlay: View {
 			items.append(Item(label: "output", value: "\(output.drawable.x)×\(output.drawable.y)"))
 		}
 		if settings.prioritizeLatency { items.append(Item(label: "mode", value: "Quality + Latency")) }
+		if settings.effectiveNetworkSmoothing { items.append(Item(label: "buffer target", value: settings.prioritizeLatency ? "0–1 frames" : "0–2 frames")) }
 		if let audio = stats.audioOutput { items.append(Item(label: "audio", value: audio)) }
 		if settings.takionV20, stats.takionVersion > 0 {
 			let declined = stats.takionVersion < 20

@@ -216,7 +216,7 @@ final class MetalRenderer {
 			}
 			return self.pacer
 		}
-		pacer?.configure(fps: fps, screenHz: screenHz)
+		pacer?.configure(fps: fps, screenHz: screenHz, latencyProfile: latencyProfile)
 		let changed = lock.withLock { () -> Bool in
 			let changed = self.hdrOutput != hdr
 			self.hdrOutput = hdr
@@ -392,7 +392,6 @@ final class MetalRenderer {
 		let gpuPending = self.gpuPending
 		let recentPresentation = lastPresentationAt > 0 && renderStartedAt - lastPresentationAt < 0.1
 		let generateMs = self.generateMs
-		let realGPUMs = self.lastRealGPUMs ?? 0
 		let displayCadence = measuredDisplayHz > 0 ? min(measuredDisplayHz, requestedDisplayHz) : requestedDisplayHz
 		let capture = self.capture
 		lock.unlock()
@@ -571,8 +570,7 @@ final class MetalRenderer {
 				} else if discontinuity {
 					gapFrames += 1
 					capture?.note(.gap, pair: realFrames)
-				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending)
-					|| !latencyProfile.allowsInterpolationBudget(realGPUMs: realGPUMs, generationMs: generateMs, frameInterval: gap) {
+				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending) {
 					skippedFrames += 1
 					capture?.note(.skipped, pair: realFrames)
 				} else if let drawable = layer.nextDrawable(), let outLuma = generator.outLuma,

@@ -64,12 +64,18 @@ print("Verified native fit/fill geometry and fixed low-latency policy.")
 
 let priority = LatencyProfile.qualityPriority
 precondition(priority.preservesUpscaling && priority.allowsInterpolation)
-precondition(priority.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
+precondition(!priority.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(!priority.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
-precondition(priority.allowsInterpolationBudget(realGPUMs: 3, generationMs: 4, frameInterval: 1.0 / 60))
-precondition(!priority.allowsInterpolationBudget(realGPUMs: 10, generationMs: 5, frameInterval: 1.0 / 60))
-precondition(!priority.allowsInterpolationBudget(realGPUMs: 0, generationMs: 0, frameInterval: 1.0 / 60))
-precondition(native.allowsInterpolationBudget(realGPUMs: 20, generationMs: 10, frameInterval: 1.0 / 60))
+precondition(priority.smoothingDepthLimit == 1 && priority.smoothingCalmSeconds == 3)
+precondition(native.smoothingDepthLimit == 2 && native.smoothingCalmSeconds == 10)
+for pending in 0...3 {
+	for presented in 0...3 {
+		precondition(priority.allowsGeneratedFrame(inFlight: presented, gpuPending: pending) == native.allowsGeneratedFrame(inFlight: presented, gpuPending: pending))
+		for interpolating in [false, true] {
+			precondition(priority.shouldDropDecodedFrame(gpuPending: pending, presentationPending: presented, recentPresentation: true, capturing: false, interpolating: interpolating) == native.shouldDropDecodedFrame(gpuPending: pending, presentationPending: presented, recentPresentation: true, capturing: false, interpolating: interpolating))
+		}
+	}
+}
 print("Verified quality-preserving latency priority.")
 
 precondition(FrameGenerationCadence.canInterpolate(displayHz: 120, gameFrameInterval: 1.0 / 60))
