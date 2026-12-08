@@ -92,3 +92,24 @@ precondition(ConnectionRetryTiming.settingsDelay(attempt: 3, fast: true) == 3)
 precondition(ConnectionRetryTiming.settingsDelay(attempt: 4, fast: true) == 5)
 precondition(ConnectionRetryTiming.settingsDelay(attempt: 1, fast: false) == 5)
 print("Verified selectable quality profiles and reconnect timing.")
+
+var automatic = AdaptiveLatencyController()
+precondition(automatic.profile == .qualityPriority)
+precondition(!automatic.sample(networkUnstable: true, presentationPressure: true, gpuHeadroom: true))
+precondition(automatic.sample(networkUnstable: true, presentationPressure: true, gpuHeadroom: true))
+precondition(automatic.profile == .native)
+for _ in 0..<7 { precondition(!automatic.sample(networkUnstable: false, presentationPressure: false, gpuHeadroom: true)) }
+precondition(automatic.sample(networkUnstable: false, presentationPressure: false, gpuHeadroom: true))
+precondition(automatic.profile == .qualityPriority)
+for _ in 0..<5 { precondition(!automatic.sample(networkUnstable: false, presentationPressure: true, gpuHeadroom: false)) }
+for _ in 0..<4 { precondition(!automatic.sample(networkUnstable: false, presentationPressure: true, gpuHeadroom: true)) }
+precondition(automatic.sample(networkUnstable: false, presentationPressure: true, gpuHeadroom: true))
+precondition(automatic.profile == .quality)
+precondition(!automatic.sample(networkUnstable: true, presentationPressure: true, gpuHeadroom: true))
+precondition(automatic.sample(networkUnstable: true, presentationPressure: true, gpuHeadroom: true))
+precondition(automatic.profile == .native)
+automatic.resetEvidence()
+for _ in 0..<7 { precondition(!automatic.sample(networkUnstable: false, presentationPressure: false, gpuHeadroom: true)) }
+precondition(automatic.sample(networkUnstable: false, presentationPressure: false, gpuHeadroom: true))
+precondition(automatic.profile == .qualityPriority)
+print("Verified automatic latency transitions, hysteresis, GPU headroom and network precedence.")

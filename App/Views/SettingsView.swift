@@ -20,16 +20,23 @@ struct StreamSettingsForm: View {
 		VideoSettingsSection(settings: $settings, customConsoleName: customConsoleName, bitrateTitle: bitrateTitle)
 
 		Section {
-			Picker("Latency profile", selection: $settings.latencyProfile) {
-				ForEach(LatencyProfile.selectableProfiles) { profile in Text(profile.label).tag(profile) }
+			Toggle("Automatic latency", isOn: $settings.automaticLatency)
+			if settings.automaticLatency {
+				LabeledContent("Latency profile", value: "Auto · Maximum quality")
+				Text("Starts in Quality + Latency Priority. Selects Balanced during network instability; Ultra Quality is used only with sustained presentation pressure and GPU headroom on a stable link. Returns to the short queue after sustained recovery. See Advanced Stats for the active profile.").font(.footnote).foregroundStyle(.secondary)
+				LabeledContent("Smoothing target", value: settings.networkSmoothing ? "Adaptive · 0–2 frames" : "Off")
+			} else {
+				Picker("Latency profile", selection: $settings.latencyProfile) {
+					ForEach(LatencyProfile.selectableProfiles) { profile in Text(profile.label).tag(profile) }
+				}
+				Text(settings.effectiveLatencyProfile.explanation).font(.footnote).foregroundStyle(.secondary)
+				LabeledContent("Smoothing target", value: settings.networkSmoothing ? "0–\(settings.effectiveLatencyProfile.smoothingDepthLimit) frames" : "Off")
 			}
-			Text(settings.effectiveLatencyProfile.explanation).font(.footnote).foregroundStyle(.secondary)
-			LabeledContent("Smoothing target", value: settings.networkSmoothing ? "0–\(settings.effectiveLatencyProfile.smoothingDepthLimit) frames" : "Off")
 			LabeledContent("Quality settings", value: "Unchanged")
 		} header: {
 			Text("Performance")
 		} footer: {
-			Text("All three profiles preserve the selected resolution, frame rate, bitrate, codec, HDR, MetalFX, FG, Smooth Network and Takion v20. They differ in queue and buffering policy, not picture resolution. Changing profiles does not reconnect. Network RTT is not changed.")
+			Text("Automatic latency monitors packet loss, lost frames, smoothing underruns and renderer load during play. It never changes your requested resolution, FPS, bitrate, codec, HDR, MetalFX, FG, Smooth Network or Takion v20. Profiles switch without reconnecting. Auto bitrate remains separate. Physical network RTT is not changed.")
 		}
 
 		Section {

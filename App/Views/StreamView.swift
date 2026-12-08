@@ -1177,8 +1177,8 @@ private struct StatsOverlay: View {
 			items.append(Item(label: "MetalFX", value: output.metalFX.map { "\($0.x)×\($0.y)" } ?? "off"))
 			items.append(Item(label: "output", value: "\(output.drawable.x)×\(output.drawable.y)"))
 		}
-		items.append(Item(label: "mode", value: settings.effectiveLatencyProfile.label))
-		if settings.effectiveNetworkSmoothing { items.append(Item(label: "buffer target", value: "0–\(settings.effectiveLatencyProfile.smoothingDepthLimit) frames")) }
+		items.append(Item(label: "mode", value: (settings.automaticLatency ? "Auto · " : "") + stats.activeLatencyProfile.label))
+		if settings.effectiveNetworkSmoothing { items.append(Item(label: "buffer target", value: "0–\(stats.activeLatencyProfile.smoothingDepthLimit) frames")) }
 		if let audio = stats.audioOutput { items.append(Item(label: "audio", value: audio)) }
 		if settings.takionV20, stats.takionVersion > 0 {
 			let declined = stats.takionVersion < 20

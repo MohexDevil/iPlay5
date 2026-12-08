@@ -10,6 +10,7 @@ struct StreamStats: Equatable {
 	var renderQueueDepth = 0
 	var gpuQueueDepth = 0
 	var latencyDrops = 0
+	var activeLatencyProfile: LatencyProfile = .qualityPriority
 	var renderToScreenMs: Double?
 	var renderGPUMs: Double?
 	var bitrateMbps: Double = 0
@@ -124,6 +125,8 @@ final class StreamSession {
 	@ObservationIgnored private var connectionID = 0
 	@ObservationIgnored private var statsTimer: Timer?
 	@ObservationIgnored private var lastDecoded = 0
+	@ObservationIgnored private var adaptiveLatency = AdaptiveLatencyController()
+	@ObservationIgnored private var previousLatencySample: StreamStats?
 	@ObservationIgnored private var lastGenerated = 0
 	@ObservationIgnored private var lastPresented = 0
 	@ObservationIgnored private var lastPresentationSample = ProcessInfo.processInfo.systemUptime
@@ -273,6 +276,8 @@ final class StreamSession {
 		let decoder = VideoDecoder(hevc: codec == .h265, tenBit: settings.hdr)
 		decoder.onFrame = { [weak renderer] frame in renderer?.display(frame) }
 		self.decoder = decoder
+		adaptiveLatency = AdaptiveLatencyController()
+		previousLatencySample = nil
 		configureRenderer()
 		renderer.resetSmoothing()
 		renderer.setPaused(paused)
@@ -711,6 +716,10 @@ final class StreamSession {
 			|| new.effectiveCodec != settings.effectiveCodec || new.hdr != settings.hdr
 			|| new.takionV20 != settings.takionV20 || new.effectiveNetworkSmoothing != settings.effectiveNetworkSmoothing
 		let micChanged = new.microphone != settings.microphone || new.airPodsQuality != settings.airPodsQuality || new.mixWithMusic != settings.mixWithMusic
+		if new.automaticLatency != settings.automaticLatency {
+			adaptiveLatency = AdaptiveLatencyController()
+			previousLatencySample = nil
+		}
 		settings = new
 		if let handle { ck_session_set_game_volume(handle, UInt32(new.gameVolumePercent)) }
 		if micChanged, handle != nil {
@@ -738,8 +747,12 @@ final class StreamSession {
 	}
 
 	/// The renderer decides per game-frame pair whether the current panel cadence permits interpolation.
+	private var activeLatencyProfile: LatencyProfile {
+		settings.automaticLatency ? adaptiveLatency.profile : settings.effectiveLatencyProfile
+	}
+
 	private var frameGenerationActive: Bool {
-		settings.frameGeneration && settings.effectiveLatencyProfile.allowsInterpolation
+		settings.frameGeneration && activeLatencyProfile.allowsInterpolation
 	}
 
 	private func configureRenderer() {
@@ -749,7 +762,7 @@ final class StreamSession {
 			frameCapture: settings.frameCapture,
 			smoothing: settings.effectiveNetworkSmoothing,
 			screenHz: settings.effectiveHighRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60,
-			latencyProfile: settings.effectiveLatencyProfile)
+			latencyProfile: activeLatencyProfile)
 	}
 
 	/// Debug: saves the last few seconds of frames (see FrameCapture)
@@ -1220,9 +1233,38 @@ final class StreamSession {
 			lastSkipped = renderer.skippedFrames
 			lastRepeated = renderer.repeatedFrames
 		}
+		updateAdaptiveLatency(s)
+		s.activeLatencyProfile = activeLatencyProfile
 		stats = s
 		sampleConnectionCheck(s)
 		sampleQuality(s)
+	}
+
+	/// Use interval counters, not the lifetime totals or the connection-time RTT.
+	/// The profile can be applied live because it only changes client rendering.
+	private func updateAdaptiveLatency(_ sample: StreamStats) {
+		guard settings.automaticLatency, state == .streaming, !paused, !backgrounded, sample.width > 0 else {
+			previousLatencySample = nil
+			adaptiveLatency.resetEvidence()
+			return
+		}
+		let previous = previousLatencySample
+		previousLatencySample = sample
+		guard let previous else { return }
+		let lost = max(0, sample.lostFrames - previous.lostFrames)
+		let underruns = max(0, (sample.smoothing?.underruns ?? 0) - (previous.smoothing?.underruns ?? 0))
+		let latePackets = max(0, (sample.smoothing?.packetsLate ?? 0) - (previous.smoothing?.packetsLate ?? 0))
+		let unstable = sample.packetLoss >= 0.01 || lost >= 2 || underruns > 0 || latePackets >= 3
+		let drops = max(0, sample.latencyDrops - previous.latencyDrops)
+		let intervalMs = 1000.0 / Double(max(settings.fps, 1))
+		let gpuHeadroom = (sample.renderGPUMs ?? intervalMs) < intervalMs * 0.5
+			&& sample.gpuQueueDepth <= 1
+			&& (sample.renderToScreenMs ?? intervalMs * 3) <= intervalMs * 2
+		let pressure = drops >= 2 || sample.renderQueueDepth >= 2
+		if adaptiveLatency.sample(networkUnstable: unstable, presentationPressure: pressure, gpuHeadroom: gpuHeadroom) {
+			configureRenderer()
+			log.notice("Automatic latency: \(self.activeLatencyProfile.label, privacy: .public)")
+		}
 	}
 
 	// MARK: - Auto bitrate

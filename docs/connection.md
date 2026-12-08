@@ -66,3 +66,5 @@ Priority keeps all user-selected features and the same Native rendering and inte
 ## Fast PSN connection
 
 Enabled by default, separately from video profiles. Adaptive STUN without local UPnP is tried first. On CTRL host-unreachable or timeout, the original UPnP/adaptive and STUN-only forced-guessing strategies are retained. This can avoid local discovery time on successful first attempts but can take longer when fallback is necessary. Protocol timeouts are unchanged. After settings changes the first retry delay is 0.8 seconds, then 1.5, 3 and 5 seconds, always respecting native session teardown. Disable Fast PSN connection for the original strategy order and five-second settings delay. Actual first-connection time depends on PSN, console response and NAT.
+
+Automatic latency is a live client-side policy, not adaptive bitrate or a change to PSN transport. It selects the appropriate renderer and smoothing target using observed packet loss, new lost frames, late packets, underruns and GPU load; the RTT statistic is measured during connection setup and is not treated as live jitter. It cannot guarantee low ping or unchanged motion smoothness on an overloaded link.

@@ -105,3 +105,41 @@ enum ConnectionRetryTiming {
 		switch attempt { case ...1: return 0.8; case 2: return 1.5; case 3: return 3; default: return 5 }
 	}
 }
+
+/// Automatic full-quality latency policy. Samples are taken once per second while
+/// playing. Network instability wins over optional presentation queue headroom.
+struct AdaptiveLatencyController {
+	private(set) var profile: LatencyProfile = .qualityPriority
+	private var candidate: LatencyProfile?
+	private var consecutive = 0
+
+	mutating func resetEvidence() {
+		candidate = nil
+		consecutive = 0
+	}
+
+	@discardableResult
+	mutating func sample(networkUnstable: Bool, presentationPressure: Bool, gpuHeadroom: Bool) -> Bool {
+		let target: LatencyProfile
+		if networkUnstable {
+			target = .native
+		} else if presentationPressure && gpuHeadroom {
+			target = .quality
+		} else {
+			target = .qualityPriority
+		}
+		guard target != profile else {
+			resetEvidence()
+			return false
+		}
+		if candidate == target { consecutive += 1 }
+		else { candidate = target; consecutive = 1 }
+		// React to jitter promptly, but require sustained evidence before increasing
+		// presentation queue depth or reducing the network safety margin.
+		let required = networkUnstable ? 2 : (profile == .native ? 8 : target == .quality ? 5 : 8)
+		guard consecutive >= required else { return false }
+		profile = target
+		resetEvidence()
+		return true
+	}
+}

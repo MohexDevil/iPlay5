@@ -276,6 +276,8 @@ struct StreamSettings: Codable, Equatable {
 	var displayMode: DisplayMode = .fit
 	var upscaling: UpscalingMode = .metalFX
 	var latencyProfile: LatencyProfile = .qualityPriority
+	/// The session chooses a live profile without mutating saved picture settings.
+	var automaticLatency: Bool = true
 	var effectiveLatencyProfile: LatencyProfile { latencyProfile }
 	/// Try adaptive STUN without local UPnP first; retain the compatible recovery paths.
 	var fastPSNConnect: Bool = true
@@ -400,6 +402,7 @@ struct StreamSettings: Codable, Equatable {
 		} else {
 			latencyProfile = d.latencyProfile
 		}
+		automaticLatency = try c.decodeIfPresent(Bool.self, forKey: .automaticLatency) ?? d.automaticLatency
 		fastPSNConnect = try c.decodeIfPresent(Bool.self, forKey: .fastPSNConnect) ?? d.fastPSNConnect
 		displayMode = try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? d.displayMode
 		if let mode = try? c.decodeIfPresent(UpscalingMode.self, forKey: .upscaling) {

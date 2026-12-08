@@ -82,3 +82,7 @@ Smooth network hiccups and Takion v20 can be selected independently with any ren
 ## Selectable quality-preserving latency profiles
 
 Quality + Latency Priority uses the Native queue and a 0–1 frame smoothing target; Balanced uses the same renderer with a 0–2 target; Ultra Quality permits a bounded three-frame GPU/presentation queue and more FG work for smoothness. All preserve the selected source quality and upscaling. The actual GPU and display can still limit interpolation. Profiles can be changed live.
+
+## Automatic latency (Build 24)
+
+On by default, with manual profiles available when disabled. Starts each connection in Quality + Latency Priority. Samples packet loss, lost video, late packets and smoothing underruns plus render queue and GPU timing about once a second. Two consecutive unstable samples select Balanced; eight consecutive recovery samples allow leaving Balanced. Five consecutive samples of presentation pressure with stable network and GPU headroom can select Ultra Quality from Priority; sustained calm returns to Priority. Profiles retain all user-selected picture and network options and switch live. Advanced Stats shows the current profile. Smooth Network must be enabled separately for its optional buffer; Auto bitrate remains independent. Thresholds are initial heuristics, not measured real-device performance.
