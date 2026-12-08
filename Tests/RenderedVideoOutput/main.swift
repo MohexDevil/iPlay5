@@ -62,8 +62,12 @@ precondition(tabletFill.output == SIMD2(2732, 2048) && tabletFill.input == SIMD2
 precondition(NativeRenderGeometry.make(source: source, display: SIMD2(0, 1320), fill: false) == nil)
 print("Verified native fit/fill geometry and fixed low-latency policy.")
 
-precondition(NetworkLatencyPolicy.requestedBitrate(configured: 200, cap: 10) == 10)
-precondition(NetworkLatencyPolicy.requestedBitrate(configured: 5, cap: 10) == 5)
-precondition(NetworkLatencyPolicy.requestedBitrate(configured: 200, cap: 100) == 20)
-precondition(NetworkLatencyPolicy.requestedBitrate(configured: 0, cap: 0) == 5)
-print("Verified latency priority bitrate cap.")
+let priority = LatencyProfile.qualityPriority
+precondition(priority.preservesUpscaling && priority.allowsInterpolation && !priority.allowsNetworkSmoothing)
+precondition(priority.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
+precondition(!priority.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
+precondition(priority.allowsInterpolationBudget(realGPUMs: 3, generationMs: 4, frameInterval: 1.0 / 60))
+precondition(!priority.allowsInterpolationBudget(realGPUMs: 10, generationMs: 5, frameInterval: 1.0 / 60))
+precondition(!priority.allowsInterpolationBudget(realGPUMs: 0, generationMs: 0, frameInterval: 1.0 / 60))
+precondition(native.allowsInterpolationBudget(realGPUMs: 20, generationMs: 10, frameInterval: 1.0 / 60))
+print("Verified quality-preserving latency priority.")

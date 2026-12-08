@@ -21,24 +21,13 @@ struct StreamSettingsForm: View {
 
 		Section {
 			Toggle("Prioritize latency", isOn: $settings.prioritizeLatency)
-			if settings.prioritizeLatency {
-				Picker("Network bitrate cap", selection: $settings.latencyBitrateCap) {
-					ForEach([5, 10, 15, 20], id: \.self) { value in
-						Text("\(value) Mbps").tag(value)
-					}
-				}
-				LabeledContent("Active video", value: "720p · 60 fps · HEVC")
-				LabeledContent("Requested bitrate", value: "\(settings.effectiveBitrateMbps) Mbps")
-			} else {
-				LabeledContent("Performance", value: "Native Low Latency")
-			}
+			LabeledContent("Performance", value: settings.effectiveLatencyProfile.label)
 		} footer: {
-			Text("Prioritize latency reduces the stream to 720p60, limits bitrate, uses Sharp scaling, and disables frame generation, extra network smoothing and frame capture. It can reduce queueing but cannot change the network's physical round-trip delay. Switching back restores your saved picture settings. Video changes reconnect the stream.")
+			Text("Latency priority keeps your selected resolution, FPS, bitrate, codec, HDR and MetalFX. It prioritizes real frames over queued work and skips generated frames when the GPU budget is tight. No reconnect is needed to switch modes. Motion can be less smooth under load; network ping itself cannot be reduced by this setting.")
 		}
 
 		Section {
 			Toggle("Auto bitrate", isOn: $settings.autoBitrate)
-				.disabled(settings.prioritizeLatency)
 			if settings.autoBitrate && !bitrateMemory.entries.isEmpty {
 				Button("Forget learned bitrates", role: .destructive) { bitrateMemory.forgetAll() }
 			}
@@ -63,7 +52,7 @@ struct StreamSettingsForm: View {
 			SettingsLink(title: "Network", systemImage: "wifi", summary: settings.networkSummary) {
 				NetworkSettingsPage(settings: $settings, customConsoleName: customConsoleName)
 			}
-			SettingsLink(title: "Debug", systemImage: "ant", summary: settings.effectiveFrameCapture ? "Frame capture on" : "Off") {
+			SettingsLink(title: "Debug", systemImage: "ant", summary: settings.frameCapture ? "Frame capture on" : "Off") {
 				DebugSettingsPage(settings: $settings)
 			}
 		}
@@ -83,7 +72,7 @@ private extension StreamSettings {
 			displayMode.label,
 			upscaling.label,
 			hasHighRefresh ? (highRefreshDisplay ? "120 Hz" : "60 Hz") : nil,
-			effectiveFrameGeneration ? "Frame gen" : nil,
+			frameGeneration ? "Frame gen" : nil,
 			statsMode == .off ? nil : "\(statsMode.label) stats",
 		])
 	}
@@ -202,9 +191,7 @@ private struct DisplaySettingsPage: View {
 						Text($0.label).tag($0)
 					}
 				}
-				.disabled(settings.prioritizeLatency)
 			} footer: {
-				if settings.prioritizeLatency { Text("Latency priority uses Sharp. Your saved upscaling choice is restored when turned off.") }
 				if MetalRenderer.supportsMetalFX {
 					Text("Native is recommended: scale directly to visible screen pixels. Fit keeps the entire picture; Zoom to fill crops before upscaling. Manual 4K uses more GPU and battery. Both retain the low-latency policy.")
 				}
@@ -214,7 +201,7 @@ private struct DisplaySettingsPage: View {
 				if UIScreen.main.maximumFramesPerSecond > 60 {
 					Toggle("120 Hz screen", isOn: $settings.highRefreshDisplay)
 				}
-				Toggle("Frame generation", isOn: Binding(get: { settings.effectiveFrameGeneration }, set: { settings.frameGeneration = $0 }))
+				Toggle("Frame generation", isOn: $settings.frameGeneration)
 					.disabled(!settings.effectiveLatencyProfile.allowsInterpolation)
 			} header: {
 				Text("Smoothness")
@@ -481,8 +468,7 @@ private struct DebugSettingsPage: View {
 	var body: some View {
 		Form {
 			Section {
-				Toggle("Frame capture button", isOn: Binding(get: { settings.effectiveFrameCapture }, set: { settings.frameCapture = $0 }))
-					.disabled(settings.prioritizeLatency)
+				Toggle("Frame capture button", isOn: $settings.frameCapture)
 			} footer: {
 				Text("Adds a button at the bottom left of the stream that saves the last couple of seconds of frames, real and generated, to \(DeviceLayout.filesLocation) › Frame captures. Uses up to about 800 MB of memory while on.")
 			}
@@ -499,28 +485,25 @@ struct VideoSettingsSection: View {
 
 	var body: some View {
 		Section {
-			Picker("Resolution", selection: Binding(get: { settings.effectiveResolution }, set: { settings.resolution = $0 })) {
+			Picker("Resolution", selection: $settings.resolution) {
 				ForEach(StreamResolution.allCases) { Text($0.label).tag($0) }
 			}
-			.disabled(settings.prioritizeLatency)
-			Picker("Frame rate", selection: Binding(get: { settings.effectiveFPS }, set: { settings.fps = $0 })) {
+			Picker("Frame rate", selection: $settings.fps) {
 				Text("60 fps").tag(60)
 				Text("30 fps").tag(30)
 			}
-			.disabled(settings.prioritizeLatency)
 			VStack(alignment: .leading) {
 				HStack {
-					Text(settings.prioritizeLatency ? "Saved quality bitrate" : (bitrateTitle ?? (settings.autoBitrate ? "Starting bitrate" : "Bitrate")))
+					Text(bitrateTitle ?? (settings.autoBitrate ? "Starting bitrate" : "Bitrate"))
 					Spacer()
 					Text("\(settings.bitrateMbps) Mbps").foregroundStyle(.secondary).monospacedDigit()
 				}
 				Slider(value: Binding(get: { Double(settings.bitrateMbps) }, set: { settings.bitrateMbps = Int($0) }), in: 5...200, step: 5)
-					.disabled(settings.prioritizeLatency)
 			}
-			Picker("Codec", selection: Binding(get: { settings.effectiveCodec }, set: { settings.codec = $0 })) {
+			Picker("Codec", selection: $settings.codec) {
 				ForEach(VideoCodecChoice.allCases) { Text($0.label).tag($0) }
 			}
-			.disabled(settings.hdr || settings.prioritizeLatency)
+			.disabled(settings.hdr)
 			Toggle("HDR", isOn: $settings.hdr)
 		} header: {
 			Text(customConsoleName.map { "Video for \($0)" } ?? "Video")

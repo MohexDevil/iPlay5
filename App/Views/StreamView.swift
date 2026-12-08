@@ -81,7 +81,7 @@ struct StreamView: View {
 
 	/// The bitrate Auto bitrate has learned for this console on this network, if any
 	private var learnedBitrate: Int? {
-		guard baseSettings.autoBitrate, !baseSettings.prioritizeLatency, let bitrateKey else { return nil }
+		guard baseSettings.autoBitrate, let bitrateKey else { return nil }
 		return bitrateMemory.bitrate(for: bitrateKey)
 	}
 
@@ -100,7 +100,7 @@ struct StreamView: View {
 			get: { effectiveSettings },
 			set: { new in
 				var new = new
-				if new.autoBitrate, baseSettings.autoBitrate, !new.prioritizeLatency, !baseSettings.prioritizeLatency, let bitrateKey, new.bitrateMbps != effectiveSettings.bitrateMbps {
+				if new.autoBitrate, baseSettings.autoBitrate, let bitrateKey, new.bitrateMbps != effectiveSettings.bitrateMbps {
 					bitrateMemory.setManual(new.bitrateMbps, for: bitrateKey)
 					new.bitrateMbps = baseSettings.bitrateMbps
 				} else if learnedBitrate != nil, new.bitrateMbps == effectiveSettings.bitrateMbps {
@@ -279,11 +279,11 @@ struct StreamView: View {
 
 			if let session, acceptsScreenInput {
 				frameGenButton(session, compact: showsVirtualControls, pinned: pinsStreamButtons)
-				if session.settings.effectiveFrameCapture {
+				if session.settings.frameCapture {
 					captureButton(session, compact: showsVirtualControls)
 				}
 				if session.micActive && !marketingScreenshotMode {
-					micButton(session, raised: session.settings.effectiveFrameCapture)
+					micButton(session, raised: session.settings.frameCapture)
 				}
 			}
 
@@ -357,7 +357,7 @@ struct StreamView: View {
 		let key = LocalNetwork.currentKey().map { BitrateMemory.key(console: console.id, network: $0) }
 		bitrateKey = key
 		var settings = baseSettings
-		if settings.autoBitrate, !settings.prioritizeLatency, let key, let learned = bitrateMemory.bitrate(for: key) {
+		if settings.autoBitrate, let key, let learned = bitrateMemory.bitrate(for: key) {
 			settings.bitrateMbps = learned
 			log.notice("Auto bitrate: using \(learned) Mbps learned for this network")
 		}
@@ -1163,7 +1163,7 @@ private struct StatsOverlay: View {
 			Item(label: "", value: "\(stats.width)×\(stats.height) \(codec)"),
 			Item(label: "PS5 fps", value: "\(Int(stats.fps.rounded()))"),
 			Item(label: "display fps", value: (stats.presentedFPS.map { "\(Int($0.rounded()))" } ?? "–") + hz),
-			Item(label: "Mbps", value: String(format: "%.1f/%d", stats.bitrateMbps, settings.effectiveBitrateMbps)),
+			Item(label: "Mbps", value: String(format: "%.1f/%d", stats.bitrateMbps, settings.bitrateMbps)),
 			Item(label: "ping", value: String(format: "%.0fms", stats.rttMs), warn: stats.rttMs > 40),
 			Item(label: "loss", value: String(format: "%.1f%%", lossPercent), warn: lossPercent >= 1),
 			Item(label: "dec", value: String(format: "%.1fms", stats.decodeMs)),
@@ -1177,7 +1177,7 @@ private struct StatsOverlay: View {
 			items.append(Item(label: "MetalFX", value: output.metalFX.map { "\($0.x)×\($0.y)" } ?? "off"))
 			items.append(Item(label: "output", value: "\(output.drawable.x)×\(output.drawable.y)"))
 		}
-		if settings.prioritizeLatency { items.append(Item(label: "mode", value: "Latency priority")) }
+		if settings.prioritizeLatency { items.append(Item(label: "mode", value: "Quality + Latency")) }
 		if let audio = stats.audioOutput { items.append(Item(label: "audio", value: audio)) }
 		if settings.takionV20, stats.takionVersion > 0 {
 			let declined = stats.takionVersion < 20
@@ -1190,7 +1190,7 @@ private struct StatsOverlay: View {
 				items.append(Item(label: "FG", value: fg))
 				addCounter(&items, "skip/rep", stats.skippedFrames, stats.repeatedFrames)
 			} else {
-				items.append(Item(label: "FG", value: settings.prioritizeLatency ? "off (latency priority)" : "off (screen too slow)", warn: true))
+				items.append(Item(label: "FG", value: "off (screen too slow)", warn: true))
 			}
 		}
 		if let s = stats.smoothing {

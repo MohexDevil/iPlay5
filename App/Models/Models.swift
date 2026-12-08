@@ -277,16 +277,8 @@ struct StreamSettings: Codable, Equatable {
 	var upscaling: UpscalingMode = .metalFX
 	var latencyProfile: LatencyProfile = .native
 	var prioritizeLatency: Bool = false
-	var latencyBitrateCap: Int = NetworkLatencyPolicy.defaultCapMbps
-	var effectiveLatencyProfile: LatencyProfile { prioritizeLatency ? .ultraLow : latencyProfile }
-	var effectiveResolution: StreamResolution { prioritizeLatency ? .p720 : resolution }
-	var effectiveFPS: Int { prioritizeLatency ? 60 : fps }
-	var effectiveBitrateMbps: Int {
-		prioritizeLatency ? NetworkLatencyPolicy.requestedBitrate(configured: bitrateMbps, cap: latencyBitrateCap) : bitrateMbps
-	}
-	var effectiveUpscaling: UpscalingMode { prioritizeLatency ? .sharp : upscaling }
-	var effectiveFrameCapture: Bool { frameCapture && !prioritizeLatency }
-	var effectiveFrameGeneration: Bool { frameGeneration && effectiveLatencyProfile.allowsInterpolation }
+	var effectiveLatencyProfile: LatencyProfile { prioritizeLatency ? .qualityPriority : latencyProfile }
+	var effectiveUpscaling: UpscalingMode { upscaling }
 	var effectiveNetworkSmoothing: Bool { networkSmoothing && effectiveLatencyProfile.allowsNetworkSmoothing }
 	var statsMode: StatsMode = .off
 	/// Phone gyro for virtual controls and controllers without motion sensors (e.g. Backbone)
@@ -352,7 +344,7 @@ struct StreamSettings: Codable, Equatable {
 	var networkSmoothing: Bool = false
 
 	/// HDR needs HEVC
-	var effectiveCodec: VideoCodecChoice { (hdr || prioritizeLatency) ? .h265 : codec }
+	var effectiveCodec: VideoCodecChoice { hdr ? .h265 : codec }
 
 	/// The video and network part, which a console can override
 	var connection: ConnectionSettings {
@@ -397,7 +389,6 @@ struct StreamSettings: Codable, Equatable {
 		let previousProfile = try? c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile)
 		latencyProfile = .native
 		prioritizeLatency = try c.decodeIfPresent(Bool.self, forKey: .prioritizeLatency) ?? d.prioritizeLatency
-		latencyBitrateCap = min(20, max(5, try c.decodeIfPresent(Int.self, forKey: .latencyBitrateCap) ?? d.latencyBitrateCap))
 		displayMode = try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? d.displayMode
 		let legacy = try decoder.container(keyedBy: LegacyKeys.self)
 		if let mode = try? c.decodeIfPresent(UpscalingMode.self, forKey: .upscaling) {

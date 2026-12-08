@@ -384,6 +384,7 @@ final class MetalRenderer {
 		let gpuPending = self.gpuPending
 		let recentPresentation = lastPresentationAt > 0 && renderStartedAt - lastPresentationAt < 0.1
 		let generateMs = self.generateMs
+		let realGPUMs = self.lastRealGPUMs
 		let capture = self.capture
 		lock.unlock()
 
@@ -557,7 +558,8 @@ final class MetalRenderer {
 				if discontinuity {
 					gapFrames += 1
 					capture?.note(.gap, pair: realFrames)
-				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending) {
+				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending)
+					|| !latencyProfile.allowsInterpolationBudget(realGPUMs: realGPUMs, generationMs: generateMs, frameInterval: interval) {
 					skippedFrames += 1
 					capture?.note(.skipped, pair: realFrames)
 				} else if let drawable = layer.nextDrawable(), let outLuma = generator.outLuma,

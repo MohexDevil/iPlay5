@@ -14,7 +14,7 @@ struct RenderedVideoOutput: Equatable {
 
 /// Client rendering policy. Pure Swift, shared by the app and CI tests.
 enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
-	case smart, ultraLow, quality, qualityLowLatency, native
+	case smart, ultraLow, quality, qualityLowLatency, native, qualityPriority
 	var id: Self { self }
 	var label: String {
 		switch self {
@@ -23,13 +23,14 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		case .quality: "Ultra Quality"
 		case .qualityLowLatency: "4K Low Latency"
 		case .native: "Native Low Latency"
+		case .qualityPriority: "Quality + Latency Priority"
 		}
 	}
 	var allowsInterpolation: Bool { self != .ultraLow }
-	var allowsNetworkSmoothing: Bool { self != .ultraLow && self != .qualityLowLatency && self != .native }
+	var allowsNetworkSmoothing: Bool { self != .ultraLow && self != .qualityLowLatency && self != .native && self != .qualityPriority }
 	/// Keep the requested 4K path for both real and interpolated pictures.
 	var locks4K: Bool { self == .qualityLowLatency }
-	var preservesUpscaling: Bool { self == .native || locks4K }
+	var preservesUpscaling: Bool { self == .native || self == .qualityPriority || locks4K }
 
 	// GPU completions release this limit even if the screen stops presenting.
 	func shouldDropDecodedFrame(gpuPending: Int, presentationPending: Int, recentPresentation: Bool, capturing: Bool, interpolating: Bool = false) -> Bool {
@@ -39,6 +40,9 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		case .smart: return depth >= 2
 		case .ultraLow: return depth >= 1
 		case .quality: return false
+		case .qualityPriority:
+			// No queued GPU work; allow a presented pair to drain without stacking another pair.
+			return gpuPending >= 1 || (recentPresentation && presentationPending >= (interpolating ? 2 : 1))
 		case .qualityLowLatency, .native:
 			// One real picture, or one real/generated pair, before dropping stale decoded pictures.
 			return depth >= (interpolating ? 2 : 1)
@@ -50,8 +54,15 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		case .smart: return inFlight == 0
 		case .ultraLow: return false
 		case .quality: return inFlight < 2
-		case .qualityLowLatency, .native: return inFlight == 0 && gpuPending == 0
+		case .qualityLowLatency, .native, .qualityPriority: return inFlight == 0 && gpuPending == 0
 		}
+	}
+	/// In latency priority, generate only if the recent GPU budget can accommodate
+	/// two full-quality draws plus interpolation without delaying the next real frame.
+	func allowsInterpolationBudget(realGPUMs: Double, generationMs: Double, frameInterval: Double) -> Bool {
+		guard self == .qualityPriority else { return true }
+		guard realGPUMs > 0, frameInterval > 0 else { return false }
+		return 2 * realGPUMs + max(0, generationMs) <= frameInterval * 1000 * 0.8
 	}
 }
 
@@ -73,13 +84,5 @@ struct NativeRenderGeometry: Equatable {
 		let w = max(1, min(display.x, Int((Double(source.x) * scale).rounded())))
 		let h = max(1, min(display.y, Int((Double(source.y) * scale).rounded())))
 		return Self(input: source, output: SIMD2(w, h))
-	}
-}
-
-/// A temporary policy for congested links; the saved quality settings are never overwritten.
-enum NetworkLatencyPolicy {
-	static let defaultCapMbps = 10
-	static func requestedBitrate(configured: Int, cap: Int) -> Int {
-		min(max(5, configured), min(20, max(5, cap)))
 	}
 }

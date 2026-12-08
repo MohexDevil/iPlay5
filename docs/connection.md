@@ -53,6 +53,6 @@ The stream stays connected while you're in another app. The picture and controll
 - With **Settings › Audio › Keep playing in the background** on (the default), the game audio keeps playing and the stream stays connected for as long as you're away. See [Audio](audio.md#keep-playing-in-the-background).
 - With it off, or if another app starts playing audio, iOS gives iPlay5 about 30 seconds (sometimes less). Just before that runs out, iPlay5 disconnects cleanly and reconnects when you come back, instead of showing a frozen picture.
 
-## High latency or congested networks
+## Quality + Latency Priority
 
-Enable **Prioritize latency** in settings and start with the 10 Mbps cap. Try 5 Mbps if the link is very congested. Auto bitrate learning is bypassed in this mode and its sessions are not used to train normal-quality settings. The overlay shows the actual/requested bitrate and the mode. Long-distance routing and wireless interference can still cause high ping; this policy cannot change either network's route.
+The latency toggle changes client rendering policy, not the requested stream bitrate or the network route. Auto bitrate remains an independent user choice. For a fixed bitrate, turn Auto bitrate off separately. Congestion or long-distance propagation can still produce high ping and loss; this mode cannot guarantee low latency without sufficient bandwidth.
