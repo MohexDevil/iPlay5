@@ -275,9 +275,10 @@ struct StreamSettings: Codable, Equatable {
 	var hdr: Bool = false
 	var displayMode: DisplayMode = .fit
 	var upscaling: UpscalingMode = .metalFX
-	var latencyProfile: LatencyProfile = .native
-	var prioritizeLatency: Bool = false
-	var effectiveLatencyProfile: LatencyProfile { prioritizeLatency ? .qualityPriority : latencyProfile }
+	var latencyProfile: LatencyProfile = .qualityPriority
+	var effectiveLatencyProfile: LatencyProfile { latencyProfile }
+	/// Try adaptive STUN without local UPnP first; retain the compatible recovery paths.
+	var fastPSNConnect: Bool = true
 	var effectiveUpscaling: UpscalingMode { upscaling }
 	// Explicit network preference is independent of the rendering latency profile.
 	var effectiveNetworkSmoothing: Bool { networkSmoothing }
@@ -377,7 +378,7 @@ struct StreamSettings: Codable, Equatable {
 
 	init() {}
 
-	private enum LegacyKeys: String, CodingKey { case frameGenMode, sharpUpscaling, showStats }
+	private enum LegacyKeys: String, CodingKey { case frameGenMode, sharpUpscaling, showStats, prioritizeLatency }
 
 	/// Missing keys keep their defaults, so adding a setting doesn't reset the others
 	init(from decoder: Decoder) throws {
@@ -390,17 +391,22 @@ struct StreamSettings: Codable, Equatable {
 		codec = try c.decodeIfPresent(VideoCodecChoice.self, forKey: .codec) ?? d.codec
 		hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr) ?? d.hdr
 		let previousProfile = try? c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile)
-		latencyProfile = .native
-		prioritizeLatency = try c.decodeIfPresent(Bool.self, forKey: .prioritizeLatency) ?? d.prioritizeLatency
-		displayMode = try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? d.displayMode
 		let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+		let oldPriority = try legacy.decodeIfPresent(Bool.self, forKey: .prioritizeLatency)
+		if let oldPriority {
+			latencyProfile = oldPriority ? .qualityPriority : .native
+		} else if let previousProfile, LatencyProfile.selectableProfiles.contains(previousProfile) {
+			latencyProfile = previousProfile
+		} else {
+			latencyProfile = d.latencyProfile
+		}
+		fastPSNConnect = try c.decodeIfPresent(Bool.self, forKey: .fastPSNConnect) ?? d.fastPSNConnect
+		displayMode = try c.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? d.displayMode
 		if let mode = try? c.decodeIfPresent(UpscalingMode.self, forKey: .upscaling) {
 			upscaling = mode
 		} else if let sharp = try? legacy.decodeIfPresent(Bool.self, forKey: .sharpUpscaling) {
 			upscaling = sharp ? .sharp : .bilinear
 		}
-		// One-time migration; subsequent explicit scaling choices are preserved.
-		if previousProfile != .native { upscaling = .metalFX }
 		if let mode = try? c.decodeIfPresent(StatsMode.self, forKey: .statsMode) {
 			statsMode = mode
 		} else if let show = try? legacy.decodeIfPresent(Bool.self, forKey: .showStats) {

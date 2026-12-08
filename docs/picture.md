@@ -78,3 +78,7 @@ Enabling FG requests the fastest supported refresh on the actual stream window. 
 ## Independent network controls
 
 Smooth network hiccups and Takion v20 can be selected independently with any rendering mode. The network smoothing choice is passed unchanged to the transport and frame pacer; it can add buffering delay during network instability. The latency-priority switch affects the decoded-frame smoothing buffer without disabling packet recovery or changing video quality. Toggling network smoothing or Takion reconnects the stream.
+
+## Selectable quality-preserving latency profiles
+
+Quality + Latency Priority uses the Native queue and a 0–1 frame smoothing target; Balanced uses the same renderer with a 0–2 target; Ultra Quality permits a bounded three-frame GPU/presentation queue and more FG work for smoothness. All preserve the selected source quality and upscaling. The actual GPU and display can still limit interpolation. Profiles can be changed live.

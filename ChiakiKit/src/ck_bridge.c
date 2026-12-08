@@ -769,7 +769,7 @@ static ChiakiErrorCode ck_psn_negotiate(ChiakiHolepunchSession holepunch, Chiaki
 	if(!stun_only)
 		PSN_STEP("UPnP discovery", chiaki_holepunch_upnp_discover(holepunch));
 	else
-		PSN_TRACE(log, CHIAKI_LOG_INFO, "UPnP skipped: STUN-only recovery");
+		PSN_TRACE(log, CHIAKI_LOG_INFO, "UPnP skipped: STUN-only strategy");
 	PSN_STEP("PSN session creation", chiaki_holepunch_session_create(holepunch));
 	PSN_STEP("CTRL offer", holepunch_session_create_offer(holepunch));
 	int32_t allocation_increment = 0;
@@ -901,18 +901,21 @@ static CKSession *ck_session_create_internal(
     if(access_token)
     {
 #ifdef IPLAY5_PSN_ENABLED
-		// Prefer the upstream STUN allocation policy. If CTRL cannot reach the
-		// peer, retry once without UPnP and with forced guessing on a fresh PSN session.
-		// Never retry authentication, session creation, or a canceled connection.
+		// Fast mode first skips local UPnP discovery, without forcing a port guess.
+		// Keep both original strategies as recovery. Do not shorten protocol timeouts
+		// or retry authentication / session creation / canceled connections.
 		ChiakiHolepunchSession hp = NULL;
-		const unsigned max_attempts = force_port_guessing ? 2 : 1;
+		const bool fast_first = config->prefer_stun_only_first && force_port_guessing;
+		const unsigned max_attempts = force_port_guessing ? (fast_first ? 3 : 2) : 1;
 		for(unsigned attempt = 0; attempt < max_attempts; ++attempt)
 		{
 			if(ck_psn_is_canceled(cancel))
 				goto create_failed;
-			const bool guessing = attempt != 0;
+			const bool quick = fast_first && attempt == 0;
+			const bool guessing = force_port_guessing && attempt == max_attempts - 1;
+			const bool stun_only = quick || guessing;
 			PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "CTRL strategy %u/%u: %s",
-					attempt + 1, max_attempts, guessing ? "STUN-only + forced port guessing" : "UPnP + adaptive STUN");
+					attempt + 1, max_attempts, guessing ? "STUN-only + forced port guessing" : quick ? "Fast STUN-only + adaptive allocation" : "UPnP + adaptive STUN");
 			uint64_t started = psn_trace_begin(&s->log, "Holepunch initialization");
 			hp = chiaki_holepunch_session_init(access_token, &s->log);
 			psn_trace_result(&s->log, "Holepunch initialization", started,
@@ -933,7 +936,7 @@ static CKSession *ck_session_create_internal(
 			chiaki_holepunch_session_force_port_guessing(hp, guessing);
 			PSN_TRACE(&s->log, CHIAKI_LOG_INFO, "Forced port guessing: %s", guessing ? "on" : "off");
 			bool ctrl_failed = false;
-			ChiakiErrorCode err = ck_psn_negotiate(hp, &s->log, console_uid, config->ps5, cancel, &ctrl_failed, guessing);
+			ChiakiErrorCode err = ck_psn_negotiate(hp, &s->log, console_uid, config->ps5, cancel, &ctrl_failed, stun_only);
 
 			pthread_mutex_lock(&cancel->mutex);
 			cancel->holepunch = NULL;

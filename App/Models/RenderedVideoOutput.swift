@@ -22,14 +22,23 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		case .ultraLow: "Ultra Low Latency"
 		case .quality: "Ultra Quality"
 		case .qualityLowLatency: "4K Low Latency"
-		case .native: "Native Low Latency"
+		case .native: "Balanced · Native"
 		case .qualityPriority: "Quality + Latency Priority"
 		}
 	}
 	var allowsInterpolation: Bool { self != .ultraLow }
 	/// Keep the requested 4K path for both real and interpolated pictures.
 	var locks4K: Bool { self == .qualityLowLatency }
-	var preservesUpscaling: Bool { self == .native || self == .qualityPriority || locks4K }
+	var preservesUpscaling: Bool { self == .quality || self == .native || self == .qualityPriority || locks4K }
+	static let selectableProfiles: [Self] = [.qualityPriority, .native, .quality]
+	var explanation: String {
+		switch self {
+		case .qualityPriority: return "Recommended for responsive play. Same full-quality rendering and FG as Balanced; smoothing targets 0–1 frames, recovers after 3 calm seconds."
+		case .native: return "Full-quality rendering with a short GPU queue. Smoothing targets 0–2 frames and reduces depth after 10 calm seconds."
+		case .quality: return "Allows more queued full-quality frames and interpolation work for smoother motion, at the cost of possible extra display delay. Smoothing targets 0–2 frames."
+		default: return "Legacy profile."
+		}
+	}
 
 	// GPU completions release this limit even if the screen stops presenting.
 	func shouldDropDecodedFrame(gpuPending: Int, presentationPending: Int, recentPresentation: Bool, capturing: Bool, interpolating: Bool = false) -> Bool {
@@ -38,7 +47,7 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		switch self {
 		case .smart: return depth >= 2
 		case .ultraLow: return depth >= 1
-		case .quality: return false
+		case .quality: return depth >= 3
 		case .qualityLowLatency, .native, .qualityPriority:
 			// One real picture, or one real/generated pair, before dropping stale decoded pictures.
 			return depth >= (interpolating ? 2 : 1)
@@ -49,7 +58,7 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		switch self {
 		case .smart: return inFlight == 0
 		case .ultraLow: return false
-		case .quality: return inFlight < 2
+		case .quality: return inFlight < 2 && gpuPending < 2
 		case .qualityLowLatency, .native, .qualityPriority: return inFlight == 0 && gpuPending == 0
 		}
 	}
@@ -86,5 +95,13 @@ enum FrameGenerationCadence {
 	static func canInterpolate(displayHz: Double, gameFrameInterval: Double) -> Bool {
 		guard displayHz > 0, gameFrameInterval > 0 else { return false }
 		return displayHz * gameFrameInterval >= 1.95
+	}
+}
+
+/// First retry is quick; subsequent retries allow the console to release its old session.
+enum ConnectionRetryTiming {
+	static func settingsDelay(attempt: Int, fast: Bool) -> Double {
+		guard fast else { return 5 }
+		switch attempt { case ...1: return 0.8; case 2: return 1.5; case 3: return 3; default: return 5 }
 	}
 }

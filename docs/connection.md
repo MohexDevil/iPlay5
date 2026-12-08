@@ -62,3 +62,7 @@ Network smoothing is available with every rendering profile, including Quality +
 ## Build 20: quality-preserving latency priority
 
 Priority keeps all user-selected features and the same Native rendering and interpolation policy. When smoothing is enabled, the decoded-frame jitter buffer targets 0–1 frames rather than 0–2, and reduces depth after 3 calm seconds rather than 10. The native packet recovery buffer remains active and unchanged. With smoothing off, Native already avoids additional decoded-frame buffering; priority makes no extra latency claim. Severe jitter can reduce smoothness; no source bitrate, resolution or FPS is forced down. Takion negotiation and PSN transport are unchanged.
+
+## Fast PSN connection
+
+Enabled by default, separately from video profiles. Adaptive STUN without local UPnP is tried first. On CTRL host-unreachable or timeout, the original UPnP/adaptive and STUN-only forced-guessing strategies are retained. This can avoid local discovery time on successful first attempts but can take longer when fallback is necessary. Protocol timeouts are unchanged. After settings changes the first retry delay is 0.8 seconds, then 1.5, 3 and 5 seconds, always respecting native session teardown. Disable Fast PSN connection for the original strategy order and five-second settings delay. Actual first-connection time depends on PSN, console response and NAT.

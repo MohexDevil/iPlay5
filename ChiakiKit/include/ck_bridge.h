@@ -181,6 +181,7 @@ extern "C"
         /// they turn up late (16-40 ms, adapting), and keeps decoding while a lost frame's
         /// replacement keyframe is on its way instead of freezing (patches/0002).
         bool network_smoothing;
+        bool prefer_stun_only_first; // optional fast initial PSN strategy
     } CKSessionConfig;
 
 

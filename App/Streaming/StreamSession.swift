@@ -79,9 +79,6 @@ final class StreamSession {
 	}
 
 	static let maxReconnectAttempts = 3
-	/// After a settings change the PS5 takes a while to let go of the old connection,
-	/// so wait before the first attempt and between retries
-	private static let settingsRetryDelay: Double = 5
 	/// How long to wait for the console to close the connection after a rest mode request
 	private static let sleepTimeout: Double = 5
 	/// Seconds of background time left when we start disconnecting, so it finishes before iOS's deadline
@@ -301,6 +298,7 @@ final class StreamSession {
 		config.verbose_log = false
 		config.enable_takion_v20 = settings.takionV20
 		config.network_smoothing = settings.effectiveNetworkSmoothing
+		config.prefer_stun_only_first = settings.fastPSNConnect
 		withUnsafeMutableBytes(of: &config.regist_key) { _ = console.registKey.prefix(16).copyBytes(to: $0) }
 		withUnsafeMutableBytes(of: &config.rp_key) { _ = console.rpKey.prefix(16).copyBytes(to: $0) }
 
@@ -696,7 +694,7 @@ final class StreamSession {
 		state = .applyingSettings(attempt: 1)
 		let work = DispatchWorkItem { [weak self] in self?.start() }
 		reconnectWork = work
-		DispatchQueue.main.asyncAfter(deadline: .now() + Self.settingsRetryDelay, execute: work)
+		DispatchQueue.main.asyncAfter(deadline: .now() + ConnectionRetryTiming.settingsDelay(attempt: reconnectAttempt, fast: settings.fastPSNConnect), execute: work)
 	}
 
 	/// Waiting to make the first reconnect attempt for new settings
@@ -1026,7 +1024,7 @@ final class StreamSession {
 				state = .applyingSettings(attempt: attempt)
 				let work = DispatchWorkItem { [weak self] in self?.start() }
 				reconnectWork = work
-				DispatchQueue.main.asyncAfter(deadline: .now() + Self.settingsRetryDelay, execute: work)
+				DispatchQueue.main.asyncAfter(deadline: .now() + ConnectionRetryTiming.settingsDelay(attempt: reconnectAttempt, fast: settings.fastPSNConnect), execute: work)
 			} else if wasError, wasPlaying, Self.isRetryable(quitReason: code), reconnectAttempt < Self.maxReconnectAttempts {
 				reconnectAttempt += 1
 				let attempt = reconnectAttempt

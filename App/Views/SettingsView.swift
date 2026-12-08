@@ -20,10 +20,22 @@ struct StreamSettingsForm: View {
 		VideoSettingsSection(settings: $settings, customConsoleName: customConsoleName, bitrateTitle: bitrateTitle)
 
 		Section {
-			Toggle("Prioritize latency", isOn: $settings.prioritizeLatency)
-			LabeledContent("Performance", value: settings.effectiveLatencyProfile.label)
+			Picker("Latency profile", selection: $settings.latencyProfile) {
+				ForEach(LatencyProfile.selectableProfiles) { profile in Text(profile.label).tag(profile) }
+			}
+			Text(settings.effectiveLatencyProfile.explanation).font(.footnote).foregroundStyle(.secondary)
+			LabeledContent("Smoothing target", value: settings.networkSmoothing ? "0–\(settings.effectiveLatencyProfile.smoothingDepthLimit) frames" : "Off")
+			LabeledContent("Quality settings", value: "Unchanged")
+		} header: {
+			Text("Performance")
 		} footer: {
-			Text("Keeps your chosen resolution, FPS, bitrate, codec, HDR, MetalFX and Frame Generation. With Smooth network hiccups on, holds at most one target frame instead of two and returns to zero after 3 calm seconds instead of 10. Packet recovery and Takion v20 stay independent. The normal renderer is already low latency when smoothing is off. No reconnect is needed to switch priority. Network ping itself is not changed.")
+			Text("All three profiles preserve the selected resolution, frame rate, bitrate, codec, HDR, MetalFX, FG, Smooth Network and Takion v20. They differ in queue and buffering policy, not picture resolution. Changing profiles does not reconnect. Network RTT is not changed.")
+		}
+
+		Section {
+			Toggle("Fast PSN connection", isOn: $settings.fastPSNConnect)
+		} footer: {
+			Text("Tries adaptive STUN first without waiting for local UPnP discovery. If the UDP tunnel fails, falls back to the original UPnP and forced-guessing strategies. Shorter settings-reconnect delays after clean shutdown. On difficult networks fallback can take longer; turn off for the original connection order. Applies to the next connection.")
 		}
 
 		Section {
