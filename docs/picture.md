@@ -70,3 +70,7 @@ One fixed latency policy replaces the old profile picker. Native (Spatial) is th
 ## Quality + Latency Priority
 
 The optional latency switch preserves the configured stream resolution, frame rate, bitrate, codec, HDR, upscaling, and display mode. The renderer avoids stacking GPU work and allows interpolation only when recent render and generation timings fit the frame budget. It does not intentionally downgrade MetalFX. Frame generation remains optional; fewer synthetic or decoded pictures may be displayed during overload. Debug capture retains its existing queue exemption. Switching the mode itself does not require reconnecting. Actual results must be tested on physical devices.
+
+## Adaptive Frame Generation
+
+Enabling FG requests the fastest supported refresh on the actual stream window. The renderer checks the display cadence against the interval between distinct game frames, not merely the configured stream FPS. A 30 FPS game can be interpolated on a 60 Hz panel while a 60 FPS game needs 120 Hz to show every interpolated frame. FG stays enabled and waits for eligible pairs; it does not reduce source FPS, resolution, bitrate, or upscaling. iOS can limit physical refresh; generated frames may be skipped due to GPU pressure or network gaps.

@@ -71,3 +71,9 @@ precondition(!priority.allowsInterpolationBudget(realGPUMs: 10, generationMs: 5,
 precondition(!priority.allowsInterpolationBudget(realGPUMs: 0, generationMs: 0, frameInterval: 1.0 / 60))
 precondition(native.allowsInterpolationBudget(realGPUMs: 20, generationMs: 10, frameInterval: 1.0 / 60))
 print("Verified quality-preserving latency priority.")
+
+precondition(FrameGenerationCadence.canInterpolate(displayHz: 120, gameFrameInterval: 1.0 / 60))
+precondition(!FrameGenerationCadence.canInterpolate(displayHz: 60, gameFrameInterval: 1.0 / 60))
+precondition(FrameGenerationCadence.canInterpolate(displayHz: 60, gameFrameInterval: 1.0 / 30))
+precondition(!FrameGenerationCadence.canInterpolate(displayHz: 0, gameFrameInterval: 1.0 / 30))
+print("Verified display-aware frame generation cadence without stream downgrade.")

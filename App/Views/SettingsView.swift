@@ -71,7 +71,7 @@ private extension StreamSettings {
 		return Self.summary([
 			displayMode.label,
 			upscaling.label,
-			hasHighRefresh ? (highRefreshDisplay ? "120 Hz" : "60 Hz") : nil,
+			hasHighRefresh ? (effectiveHighRefreshDisplay ? "120 Hz requested" : "60 Hz") : nil,
 			frameGeneration ? "Frame gen" : nil,
 			statsMode == .off ? nil : "\(statsMode.label) stats",
 		])
@@ -199,7 +199,8 @@ private struct DisplaySettingsPage: View {
 
 			Section {
 				if UIScreen.main.maximumFramesPerSecond > 60 {
-					Toggle("120 Hz screen", isOn: $settings.highRefreshDisplay)
+					Toggle("120 Hz screen", isOn: Binding(get: { settings.effectiveHighRefreshDisplay }, set: { settings.highRefreshDisplay = $0 }))
+						.disabled(settings.frameGeneration)
 				}
 				Toggle("Frame generation", isOn: $settings.frameGeneration)
 					.disabled(!settings.effectiveLatencyProfile.allowsInterpolation)
@@ -209,7 +210,7 @@ private struct DisplaySettingsPage: View {
 				if UIScreen.main.maximumFramesPerSecond > 60 {
 					Text("120 Hz screen gets each frame on screen sooner, for a little more battery.")
 				}
-				Text("Frame generation makes an extra frame between each pair the PS5 sends, so 30 fps looks like 60 and 60 like 120, for half a frame of extra delay. 60 fps needs the 120 Hz screen. The FG button in the bottom-right corner of the stream turns it on and off.")
+				Text("Frame generation automatically requests the fastest supported refresh rate. It can interpolate a 30 fps game on a 60 Hz screen, or 60 fps on a 120 Hz screen, when the panel cadence and GPU budget allow. It never lowers the configured stream FPS or resolution. iOS can still limit refresh rate. The FG shortcut turns it on and off.")
 			}
 
 			Section {

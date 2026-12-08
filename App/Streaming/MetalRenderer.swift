@@ -143,7 +143,15 @@ final class MetalRenderer {
 	/// Frame generation's quality level when it's stepped down (stats)
 	private(set) var frameGenStatus: String?
 	/// The screen's current refresh rate, from the display link (stats)
-	var displayHz: Double = 0
+	private var measuredDisplayHz: Double = 0
+	private var requestedDisplayHz: Double = 60
+	var displayHz: Double {
+		get { lock.withLock { measuredDisplayHz } }
+		set { lock.withLock { measuredDisplayHz = newValue } }
+	}
+	func setDisplayCadence(_ hz: Double) {
+		lock.withLock { requestedDisplayHz = max(1, hz); measuredDisplayHz = 0 }
+	}
 
 	init?() {
 		guard let device = MTLCreateSystemDefaultDevice(),
@@ -384,7 +392,8 @@ final class MetalRenderer {
 		let gpuPending = self.gpuPending
 		let recentPresentation = lastPresentationAt > 0 && renderStartedAt - lastPresentationAt < 0.1
 		let generateMs = self.generateMs
-		let realGPUMs = self.lastRealGPUMs
+		let realGPUMs = self.lastRealGPUMs ?? 0
+		let displayCadence = measuredDisplayHz > 0 ? min(measuredDisplayHz, requestedDisplayHz) : requestedDisplayHz
 		let capture = self.capture
 		lock.unlock()
 
@@ -555,11 +564,15 @@ final class MetalRenderer {
 					lock.withLock { self.generateMs = 0 }
 				}
 				// Under queue pressure, show only the real frame according to the selected latency profile.
-				if discontinuity {
+				if !FrameGenerationCadence.canInterpolate(displayHz: displayCadence, gameFrameInterval: gap) {
+					lock.withLock { frameGenStatus = "waiting for slower game cadence" }
+					skippedFrames += 1
+					capture?.note(.skipped, pair: realFrames)
+				} else if discontinuity {
 					gapFrames += 1
 					capture?.note(.gap, pair: realFrames)
 				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending)
-					|| !latencyProfile.allowsInterpolationBudget(realGPUMs: realGPUMs, generationMs: generateMs, frameInterval: interval) {
+					|| !latencyProfile.allowsInterpolationBudget(realGPUMs: realGPUMs, generationMs: generateMs, frameInterval: gap) {
 					skippedFrames += 1
 					capture?.note(.skipped, pair: realFrames)
 				} else if let drawable = layer.nextDrawable(), let outLuma = generator.outLuma,
@@ -717,7 +730,7 @@ final class MetalRenderer {
 	/// The generator to use, or nil when frame generation is off. Video thread only.
 	private func pickGenerator(_ on: Bool) -> FrameGenerator? {
 		let picked = on ? frameGenerator : nil
-		let status = picked.flatMap { $0.status.isEmpty ? nil : "quality \($0.status)" }
+		let status: String? = on && picked == nil ? "generator unavailable" : picked.flatMap { $0.status.isEmpty ? nil : "quality \($0.status)" }
 		if status != frameGenStatus { lock.withLock { frameGenStatus = status } }
 		return picked
 	}
@@ -994,9 +1007,10 @@ final class StreamMetalView: UIView {
 		displayLink?.invalidate()
 		displayLink = nil
 		renderer.displayHz = 0
-		guard let window, highRefresh else { return }
-		let maxFPS = Float(window.screen.maximumFramesPerSecond)
-		guard maxFPS > 60 else { return }
+		guard let window else { renderer.setDisplayCadence(60); return }
+		let maximum = Float(window.screen.maximumFramesPerSecond)
+		let maxFPS = highRefresh ? maximum : min(60, maximum)
+		renderer.setDisplayCadence(Double(maxFPS))
 		let link = CADisplayLink(target: self, selector: #selector(displayTick))
 		link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
 		link.add(to: .main, forMode: .common)

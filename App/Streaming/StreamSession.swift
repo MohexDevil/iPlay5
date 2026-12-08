@@ -739,10 +739,9 @@ final class StreamSession {
 		}
 	}
 
-	/// Frame generation needs a screen that can show twice the stream's frame rate
+	/// The renderer decides per game-frame pair whether the current panel cadence permits interpolation.
 	private var frameGenerationActive: Bool {
-		let screenHz = settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60
-		return settings.frameGeneration && settings.effectiveLatencyProfile.allowsInterpolation && settings.fps * 2 <= screenHz
+		settings.frameGeneration && settings.effectiveLatencyProfile.allowsInterpolation
 	}
 
 	private func configureRenderer() {
@@ -751,7 +750,7 @@ final class StreamSession {
 			frameGeneration: frameGenerationActive, fps: settings.fps,
 			frameCapture: settings.frameCapture,
 			smoothing: settings.effectiveNetworkSmoothing,
-			screenHz: settings.highRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60,
+			screenHz: settings.effectiveHighRefreshDisplay ? UIScreen.main.maximumFramesPerSecond : 60,
 			latencyProfile: settings.effectiveLatencyProfile)
 	}
 

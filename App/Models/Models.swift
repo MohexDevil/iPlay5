@@ -330,6 +330,8 @@ struct StreamSettings: Codable, Equatable {
 	var fixedSticks: Bool = false
 	/// Keep a ProMotion screen at 120 Hz while streaming, so frames wait less for the next refresh
 	var highRefreshDisplay: Bool = true
+	/// FG requests the fastest supported panel refresh without changing stream FPS.
+	var effectiveHighRefreshDisplay: Bool { highRefreshDisplay || frameGeneration }
 	/// Make an in-between frame for each pair of real ones (FrameGen.metal)
 	var frameGeneration: Bool = false
 	/// Debug: a button on the stream that saves the last few seconds of frames

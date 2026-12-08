@@ -86,3 +86,12 @@ struct NativeRenderGeometry: Equatable {
 		return Self(input: source, output: SIMD2(w, h))
 	}
 }
+
+/// Frame generation must fit the physical display cadence, not just the requested stream FPS.
+/// A 60 Hz panel can interpolate a 30 FPS game carried in a 60 FPS stream.
+enum FrameGenerationCadence {
+	static func canInterpolate(displayHz: Double, gameFrameInterval: Double) -> Bool {
+		guard displayHz > 0, gameFrameInterval > 0 else { return false }
+		return displayHz * gameFrameInterval >= 1.95
+	}
+}

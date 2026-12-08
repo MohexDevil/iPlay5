@@ -242,7 +242,7 @@ struct StreamView: View {
 			if let session, let renderer = session.renderer {
 				MetalStreamView(
 					renderer: renderer,
-					highRefresh: session.settings.highRefreshDisplay,
+					highRefresh: session.settings.effectiveHighRefreshDisplay,
 					acceptsInput: acceptsScreenInput,
 					virtualControls: showsVirtualControls,
 					controlsStyle: VirtualControlsStyle(effectiveSettings),
@@ -1144,7 +1144,7 @@ private struct StatsOverlay: View {
 			Item(label: "loss", value: String(format: "%.1f%%", lossPercent), warn: lossPercent >= 1),
 		]
 		if settings.frameGeneration {
-			items.append(Item(label: "FG", value: stats.frameGenActive ? "+\(stats.generatedFPS)" : "off", warn: !stats.frameGenActive))
+			items.append(Item(label: "FG", value: stats.frameGenActive ? (stats.generatedFPS > 0 ? "+\(stats.generatedFPS)" : "ready") : "off", warn: !stats.frameGenActive))
 		}
 		appendCheck(&items)
 		return items
@@ -1190,7 +1190,7 @@ private struct StatsOverlay: View {
 				items.append(Item(label: "FG", value: fg))
 				addCounter(&items, "skip/rep", stats.skippedFrames, stats.repeatedFrames)
 			} else {
-				items.append(Item(label: "FG", value: "off (screen too slow)", warn: true))
+				items.append(Item(label: "FG", value: "off (render policy)", warn: true))
 			}
 		}
 		if let s = stats.smoothing {
