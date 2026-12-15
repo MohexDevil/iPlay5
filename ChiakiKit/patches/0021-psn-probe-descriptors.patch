@@ -1,0 +1,60 @@
+--- a/src/remote/holepunch.c
++++ b/src/remote/holepunch.c
+@@ -3758,6 +3758,17 @@
+             sent_requests++;
+     }
+ 
++#if !defined(__SWITCH__) && !defined(__ANDROID__)
++    // Create the event backend before optional probes. Exhausting the file
++    // table first can cause libevent to abort when it creates its wakeup pipe.
++    poll_ctx.base = event_base_new();
++    if (!poll_ctx.base)
++    {
++        err = CHIAKI_ERR_MEMORY;
++        goto cleanup_sockets;
++    }
++#endif
++
+     if (session->offer_probe_sockets && wan_candidates > 0)
+     {
+         socks_capacity = session->port_guessing_socks;
+@@ -3767,11 +3778,26 @@
+             err = CHIAKI_ERR_MEMORY;
+             goto cleanup_sockets;
+         }
++#if defined(__APPLE__) || defined(__linux__)
++        const long fd_limit = sysconf(_SC_OPEN_MAX);
++        // Keep descriptors available for the other PSN and application tasks.
++        const long fd_reserve = 16;
++#endif
+         for (int i = 0; i < socks_capacity; i++)
+         {
+             chiaki_socket_t probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+             if (CHIAKI_SOCKET_IS_INVALID(probe))
+                 break;
++#if defined(__APPLE__) || defined(__linux__)
++            if (fd_limit > 0 && probe >= fd_limit - fd_reserve)
++            {
++                CHIAKI_SOCKET_CLOSE(probe);
++                PSN_TRACE(session->log, CHIAKI_LOG_INFO,
++                        "UDP probe pool limited by descriptor budget (limit=%ld, active=%d)",
++                        fd_limit, socks_count);
++                break;
++            }
++#endif
+             struct sockaddr_in local = { .sin_family = AF_INET, .sin_addr.s_addr = INADDR_ANY };
+             size_t wi = wan_indices[(size_t)i % wan_candidates];
+             // One normal-hop-limit packet per auxiliary socket. The primary
+@@ -3826,12 +3852,6 @@
+     if (socket_slots == 0)
+     {
+         err = CHIAKI_ERR_NETWORK;
+-        goto cleanup_sockets;
+-    }
+-    poll_ctx.base = event_base_new();
+-    if (!poll_ctx.base)
+-    {
+-        err = CHIAKI_ERR_MEMORY;
+         goto cleanup_sockets;
+     }
+     poll_ctx.events = calloc(socket_slots, sizeof(struct event *));

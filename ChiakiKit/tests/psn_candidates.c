@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 
 static int fixture_getaddrinfo(const char *host, const char *service,
         const struct addrinfo *hints, struct addrinfo **result)
@@ -24,6 +25,7 @@ enum { PROBES = 4, MAPPED_PORT = 49001 };
 typedef struct {
     int fd;
     bool forced;
+    bool constrained;
     uint16_t main_port;
     uint16_t selected_port;
 } Peer;
@@ -61,10 +63,26 @@ static void *run_peer(void *context)
 
     struct sockaddr_in chosen = {0};
     uint8_t chosen_request[88];
-    uint16_t ports[1 + PROBES];
-    unsigned expected = peer->forced ? 1 + PROBES : 1;
+    uint16_t ports[1 + RANDOM_ALLOCATION_SOCKS_NUMBER];
+    unsigned expected = peer->constrained ? 1 + RANDOM_ALLOCATION_SOCKS_NUMBER : (peer->forced ? 1 + PROBES : 1);
     for (unsigned i = 0; i < expected; i++)
     {
+        if (peer->constrained && i > 1)
+        {
+            // The actual pool depends on descriptors inherited by the process.
+            // Finish before the first 500 ms retransmission of the main socket.
+            struct pollfd ready = { .fd = peer->fd, .events = POLLIN };
+            if (poll(&ready, 1, 100) == 0)
+            {
+                assert(i < 64);
+                int spare[8];
+                for (int k = 0; k < 8; k++)
+                    assert((spare[k] = dup(peer->fd)) >= 0);
+                for (int k = 0; k < 8; k++)
+                    close(spare[k]);
+                break;
+            }
+        }
         uint8_t request[88];
         receive_datagram(peer->fd, request, sizeof(request), &sender);
         assert(request[0] == 0x06);
@@ -109,9 +127,9 @@ static void *run_peer(void *context)
     return NULL;
 }
 
-static void exercise(bool forced)
+static void exercise(bool forced, bool constrained)
 {
-    Peer peer = { .fd = socket(AF_INET, SOCK_DGRAM, 0), .forced = forced };
+    Peer peer = { .fd = socket(AF_INET, SOCK_DGRAM, 0), .forced = forced, .constrained = constrained };
     assert(peer.fd >= 0);
     struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
     assert(bind(peer.fd, (struct sockaddr *)&server, sizeof(server)) == 0);
@@ -129,7 +147,7 @@ static void exercise(bool forced)
         .sid_local = 0x5678,
         .force_port_guessing = forced,
         .port_guessing_count = 5,
-        .port_guessing_socks = PROBES,
+        .port_guessing_socks = constrained ? RANDOM_ALLOCATION_SOCKS_NUMBER : PROBES,
         .stun_server_list = {{ .host = "127.0.0.1", .port = ntohs(server.sin_port) }},
         .num_stun_servers = 1,
     };
@@ -211,8 +229,18 @@ static void exercise_handoff(void)
 
 int main(void)
 {
-    exercise(false);
-    exercise(true);
+    exercise(false, false);
+    exercise(true, false);
+#if defined(__linux__)
+    // Reproduce a descriptor budget below the production probe count.
+    struct rlimit original;
+    assert(getrlimit(RLIMIT_NOFILE, &original) == 0);
+    struct rlimit constrained = original;
+    constrained.rlim_cur = 64;
+    assert(setrlimit(RLIMIT_NOFILE, &constrained) == 0);
+    exercise(true, true);
+    assert(setrlimit(RLIMIT_NOFILE, &original) == 0);
+#endif
     exercise_handoff();
-    puts("PSN OFFER, primary and auxiliary UDP candidates, and RUDP socket handoff passed");
+    puts("PSN OFFER, interleaved UDP paths, descriptor budget and RUDP socket handoff passed");
 }
