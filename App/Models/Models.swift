@@ -92,6 +92,8 @@ final class ConsoleStore {
 // MARK: - Stream settings
 
 enum StreamResolution: Int, Codable, CaseIterable, Identifiable {
+	case p360 = 360
+	case p540 = 540
 	case p720 = 720
 	case p1080 = 1080
 
@@ -99,6 +101,8 @@ enum StreamResolution: Int, Codable, CaseIterable, Identifiable {
 	var label: String { "\(rawValue)p" }
 	var size: (width: UInt32, height: UInt32) {
 		switch self {
+		case .p360: (640, 360)
+		case .p540: (960, 540)
 		case .p720: (1280, 720)
 		case .p1080: (1920, 1080)
 		}
@@ -376,6 +380,14 @@ struct StreamSettings: Codable, Equatable {
 		var settings = self
 		settings.connection = custom
 		return settings
+	}
+
+	mutating func applyInternetProfile(_ profile: InternetStreamProfile) {
+		guard let resolution = StreamResolution(rawValue: profile.height) else { return }
+		self.resolution = resolution
+		fps = profile.fps
+		bitrateMbps = profile.bitrateMbps
+		autoBitrate = false
 	}
 
 	init() {}

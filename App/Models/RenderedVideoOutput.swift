@@ -15,6 +15,7 @@ struct RenderedVideoOutput: Equatable {
 /// Client rendering policy. Pure Swift, shared by the app and CI tests.
 enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 	case smart, ultraLow, quality, qualityLowLatency, native, qualityPriority
+	static let drawableCount = 3
 	var id: Self { self }
 	var label: String {
 		switch self {
@@ -27,9 +28,6 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 		}
 	}
 	var allowsInterpolation: Bool { self != .ultraLow }
-	/// Keep the requested 4K path for both real and interpolated pictures.
-	var locks4K: Bool { self == .qualityLowLatency }
-	var preservesUpscaling: Bool { self == .quality || self == .native || self == .qualityPriority || locks4K }
 	static let selectableProfiles: [Self] = [.qualityPriority, .native, .quality]
 	var explanation: String {
 		switch self {
@@ -55,11 +53,14 @@ enum LatencyProfile: String, Codable, CaseIterable, Identifiable {
 	}
 
 	func allowsGeneratedFrame(inFlight: Int, gpuPending: Int = 0) -> Bool {
+		// A generated/real pair needs two drawables. A GPU-complete picture still
+		// waiting for its refresh can occupy the third without delaying the pair.
+		guard inFlight <= Self.drawableCount - 2 else { return false }
 		switch self {
 		case .smart: return inFlight == 0
 		case .ultraLow: return false
-		case .quality: return inFlight < 2 && gpuPending < 2
-		case .qualityLowLatency, .native, .qualityPriority: return inFlight == 0 && gpuPending == 0
+		case .quality: return gpuPending < 2
+		case .qualityLowLatency, .native, .qualityPriority: return gpuPending == 0
 		}
 	}
 	/// Preserve the normal full-quality renderer and FG cadence. Priority only
@@ -89,9 +90,38 @@ struct NativeRenderGeometry: Equatable {
 	}
 }
 
-/// Frame generation must fit the physical display cadence, not just the requested stream FPS.
-/// A 60 Hz panel can interpolate a 30 FPS game carried in a 60 FPS stream.
-enum FrameGenerationCadence {
+/// Detect repeating pictures before applying the renderer's queue limits.
+struct FrameGenerationCadence {
+	private var repeatHistory: UInt16 = 0
+	private var sampleCount = 0
+	private var framesSinceDistinct = 1
+	private var submittedCurrentPicture = false
+	private(set) var alternatingRepeats = false
+
+	/// Returns the interval between game frames, or nil for a repeat whose
+	/// original was submitted for display. A repeat can replace a dropped original.
+	mutating func observe(repeated: Bool, streamInterval: Double) -> Double? {
+		repeatHistory = repeatHistory << 1 | (repeated ? 1 : 0)
+		sampleCount = min(sampleCount + 1, 16)
+		if sampleCount == 16 {
+			let changes = ((repeatHistory ^ (repeatHistory >> 1)) & 0x7FFF).nonzeroBitCount
+			alternatingRepeats = alternatingRepeats ? changes >= 8 : changes >= 12
+		}
+		if alternatingRepeats, repeated, framesSinceDistinct < 3 {
+			framesSinceDistinct += 1
+			return submittedCurrentPicture ? nil : streamInterval
+		}
+		let interval = streamInterval * Double(framesSinceDistinct)
+		framesSinceDistinct = 1
+		submittedCurrentPicture = false
+		return interval
+	}
+
+	mutating func didSubmitRealFrame() {
+		submittedCurrentPicture = true
+	}
+
+	/// A 60 Hz panel can interpolate a 30 FPS game carried in a 60 FPS stream.
 	static func canInterpolate(displayHz: Double, gameFrameInterval: Double) -> Bool {
 		guard displayHz > 0, gameFrameInterval > 0 else { return false }
 		return displayHz * gameFrameInterval >= 1.95

@@ -13,11 +13,13 @@ struct StreamSettingsForm: View {
 	/// While streaming: called with true when the controller test opens, so the
 	/// stream can let go of the controller, and false when it closes
 	var onControllerTest: ((Bool) -> Void)?
+	var showsSpeedTest = false
 
 	@Environment(BitrateMemory.self) private var bitrateMemory
 
 	var body: some View {
-		VideoSettingsSection(settings: $settings, customConsoleName: customConsoleName, bitrateTitle: bitrateTitle)
+		VideoSettingsSection(settings: $settings, customConsoleName: customConsoleName, bitrateTitle: bitrateTitle,
+			onApplySpeedTest: showsSpeedTest ? applySpeedTest : nil)
 
 		Section {
 			Toggle("Automatic latency", isOn: $settings.automaticLatency)
@@ -75,6 +77,12 @@ struct StreamSettingsForm: View {
 				DebugSettingsPage(settings: $settings)
 			}
 		}
+	}
+
+	private func applySpeedTest(_ profile: InternetStreamProfile) {
+		var adjusted = settings
+		adjusted.applyInternetProfile(profile)
+		settings = adjusted
 	}
 }
 
@@ -502,6 +510,9 @@ struct VideoSettingsSection: View {
 	@Binding var settings: StreamSettings
 	var customConsoleName: String?
 	var bitrateTitle: String?
+	var onApplySpeedTest: ((InternetStreamProfile) -> Void)?
+	@State private var speedTestTask: Task<Void, Never>?
+	@State private var speedTestStatus: String?
 
 	var body: some View {
 		Section {
@@ -518,22 +529,67 @@ struct VideoSettingsSection: View {
 					Spacer()
 					Text("\(settings.bitrateMbps) Mbps").foregroundStyle(.secondary).monospacedDigit()
 				}
-				Slider(value: Binding(get: { Double(settings.bitrateMbps) }, set: { settings.bitrateMbps = Int($0) }), in: 5...200, step: 5)
+				Slider(value: Binding(get: { Double(settings.bitrateMbps) }, set: { settings.bitrateMbps = Int($0) }), in: 2...200, step: 1)
 			}
 			Picker("Codec", selection: $settings.codec) {
 				ForEach(VideoCodecChoice.allCases) { Text($0.label).tag($0) }
 			}
 			.disabled(settings.hdr)
 			Toggle("HDR", isOn: $settings.hdr)
+			if let onApplySpeedTest {
+				if speedTestTask == nil {
+					Button {
+						startSpeedTest(apply: onApplySpeedTest)
+					} label: {
+						Label("Test speed and optimise", systemImage: "speedometer")
+					}
+				} else {
+					ProgressView("Measuring download speed…")
+					Button("Cancel speed test", role: .cancel, action: cancelSpeedTest)
+				}
+				if let speedTestStatus { Text(speedTestStatus).font(.footnote).foregroundStyle(.secondary) }
+			}
 		} header: {
 			Text(customConsoleName.map { "Video for \($0)" } ?? "Video")
 		} footer: {
 			Text("PS5 Remote Play tops out at 1080p60. HDR needs H.265 and HDR turned on in the PS5's video output settings. Changing these reconnects the stream.")
 			Text("The PS5 may cap the bitrate below what you ask for, so watch the stats overlay. Above 100 Mbps needs a strong connection (ideally the PS5 on Ethernet and 5 GHz or 6 GHz Wi-Fi) or you may see stutter.")
+			if onApplySpeedTest != nil {
+				Text("The speed test downloads up to 33 MB from Cloudflare and applies resolution, frame rate and bitrate. It turns off Auto bitrate so the measured settings take effect. The route to your PS5 can have different capacity.")
+			}
 			if customConsoleName == nil {
 				Text("To give one console its own video and network settings, swipe left on it in the console list and tap Settings.")
 			}
 		}
+		.onDisappear(perform: cancelSpeedTest)
+	}
+
+	private func startSpeedTest(apply: @escaping (InternetStreamProfile) -> Void) {
+		speedTestStatus = nil
+		speedTestTask = Task { @MainActor in
+			defer {
+				if !Task.isCancelled { speedTestTask = nil }
+			}
+			do {
+				let download = try await InternetSpeedTest.downloadMbps()
+				try Task.checkCancellation()
+				let speed = String(format: "%.1f", download)
+				guard let profile = InternetStreamProfile.recommend(downloadMbps: download) else {
+					speedTestStatus = "Download \(speed) Mbps. Too slow for a Remote Play recommendation."
+					return
+				}
+				apply(profile)
+				speedTestStatus = "Download \(speed) Mbps · Applied \(profile.height)p · \(profile.fps) fps · \(profile.bitrateMbps) Mbps"
+			} catch {
+				guard !Task.isCancelled else { return }
+				speedTestStatus = "The speed test could not finish. Your video settings are unchanged."
+			}
+		}
+	}
+
+	private func cancelSpeedTest() {
+		speedTestTask?.cancel()
+		speedTestTask = nil
 	}
 }
 
@@ -627,7 +683,7 @@ struct ConsoleSettingsView: View {
 						Text("Give \(console.name) its own video and network settings, for example when it's on Ethernet and your other console is on Wi-Fi. Display and controller settings are always shared. While you play \(console.name), changes to video and network settings in the stream menu are saved here.")
 					}
 					if console.customSettings != nil {
-						VideoSettingsSection(settings: settings, customConsoleName: console.name)
+						VideoSettingsSection(settings: settings, customConsoleName: console.name, onApplySpeedTest: applySpeedTest)
 						NetworkSettingsSections(settings: settings, customConsoleName: console.name)
 					}
 				}
@@ -641,6 +697,14 @@ struct ConsoleSettingsView: View {
 		.onAppear { remoteHost = console?.remoteHost ?? "" }
 		.onDisappear(perform: saveRemoteHost)
 	}
+
+	private func applySpeedTest(_ profile: InternetStreamProfile) {
+		var adjusted = settings.wrappedValue
+		adjusted.applyInternetProfile(profile)
+		settings.wrappedValue = adjusted
+		// Auto bitrate is shared, so disable it where it is stored.
+		store.settings.autoBitrate = adjusted.autoBitrate
+	}
 }
 
 struct SettingsView: View {
@@ -651,7 +715,7 @@ struct SettingsView: View {
 		@Bindable var store = store
 		NavigationStack {
 			Form {
-				StreamSettingsForm(settings: $store.settings, showsControllerTest: true)
+				StreamSettingsForm(settings: $store.settings, showsControllerTest: true, showsSpeedTest: true)
 				HelpSection()
 				AboutSection()
 			}

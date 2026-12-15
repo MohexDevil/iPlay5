@@ -28,12 +28,14 @@ if [ -n "${OPENSSL_ROOT:-}" ]; then
 fi
 # Use the host's libcurl for a real loopback POST. The curl compatibility shim
 # is only for transport-disabled builds and must not be on this include path.
-JSON_FLAGS=()
-if [ -n "${JSON_C_ROOT:-}" ]; then
-	JSON_FLAGS+=("-I$JSON_C_ROOT/include" "-L$JSON_C_ROOT/lib")
-fi
+HTTP_FLAGS=()
+for dep_root in "${JSON_C_ROOT:-}" "${CURL_ROOT:-}"; do
+    if [ -n "$dep_root" ]; then
+        HTTP_FLAGS+=("-I$dep_root/include" "-L$dep_root/lib")
+    fi
+done
 "${CC:-cc}" -std=gnu11 -O2 -fstack-protector-all -pthread \
-	-I"$TEMP/include" "${JSON_FLAGS[@]}" "$ROOT/ChiakiKit/tests/psn_start.c" \
+	-I"$TEMP/include" "${HTTP_FLAGS[@]}" "$ROOT/ChiakiKit/tests/psn_start.c" \
 	"$TEMP"/src/{base64,log,time}.c -lcurl -ljson-c -o "$TEMP/start-tests"
 "$TEMP/start-tests"
 
@@ -50,7 +52,7 @@ echo "PS4/PS5 registration IVs, PSN ciphertext parity and registration key encod
 
 "${CC:-cc}" -std=gnu11 -O2 -fstack-protector-all -pthread \
 	-I"$TEMP/include" -I"$TEMP/src" -I"$ROOT/ChiakiKit/shim" \
-	"$ROOT/ChiakiKit/tests/psn_stun.c" "$TEMP/src/log.c" "$TEMP/src/random.c" \
+	"$ROOT/ChiakiKit/tests/psn_stun.c" "$TEMP"/src/{log,random,time}.c \
 	"${OPENSSL_FLAGS[@]}" -lcrypto -o "$TEMP/stun-tests"
 "$TEMP/stun-tests"
 
@@ -62,6 +64,21 @@ else
 	strip_unused=-Wl,--gc-sections
 fi
 third_party="$ROOT/vendor/chiaki-ng/third-party"
+# Run the same OFFER builder and candidate loop used by the app.
+TRANSPORT_FLAGS=("${HTTP_FLAGS[@]}")
+for dep_root in "${LIBEVENT_ROOT:-}" "${MINIUPNPC_ROOT:-}"; do
+    if [ -n "$dep_root" ]; then
+        TRANSPORT_FLAGS+=("-I$dep_root/include" "-L$dep_root/lib")
+    fi
+done
+"${CC:-cc}" -std=gnu11 -O2 -pthread -ffunction-sections -fdata-sections "$strip_unused" \
+    -I"$TEMP/include" -I"$TEMP/src" "${TRANSPORT_FLAGS[@]}" "${OPENSSL_FLAGS[@]}" \
+    -I"$third_party/jerasure/include" -I"$third_party/gf-complete/include" \
+    -idirafter "$ROOT/ChiakiKit/shim" "$ROOT/ChiakiKit/tests/psn_candidates.c" \
+    "$TEMP"/src/{base64,common,log,random,sock,stoppipe,thread,time}.c \
+    -lcurl -ljson-c -levent -lminiupnpc -lcrypto -o "$TEMP/candidate-tests"
+"$TEMP/candidate-tests"
+
 "${CC:-cc}" -std=gnu11 -O2 -pthread -ffunction-sections -fdata-sections "$strip_unused" \
 	-I"$TEMP/include" -I"$TEMP/src" -I"$ROOT/ChiakiKit/shim" \
 	-I"$third_party/jerasure/include" -I"$third_party/gf-complete/include" \

@@ -32,8 +32,7 @@ precondition(!quality.allowsGeneratedFrame(inFlight: 2))
 print("Verified latency policy, queue thresholds, stale presentation recovery and frame capture behavior.")
 
 let fixed = LatencyProfile.qualityLowLatency
-precondition(fixed.locks4K && fixed.allowsInterpolation)
-precondition(!smart.locks4K && !ultra.locks4K && !quality.locks4K)
+precondition(fixed.allowsInterpolation)
 precondition(!fixed.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 0, recentPresentation: true, capturing: false))
 precondition(fixed.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: true, capturing: false))
 precondition(!fixed.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
@@ -41,12 +40,13 @@ precondition(fixed.shouldDropDecodedFrame(gpuPending: 2, presentationPending: 0,
 precondition(!fixed.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 2, recentPresentation: false, capturing: false))
 precondition(!fixed.shouldDropDecodedFrame(gpuPending: 3, presentationPending: 3, recentPresentation: true, capturing: true))
 precondition(fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 0))
-precondition(!fixed.allowsGeneratedFrame(inFlight: 1, gpuPending: 0))
+precondition(fixed.allowsGeneratedFrame(inFlight: 1, gpuPending: 0))
+precondition(!fixed.allowsGeneratedFrame(inFlight: 2, gpuPending: 0))
 precondition(!fixed.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
 print("Verified fixed 4K low-latency policy and interpolation queue limits.")
 
 let native = LatencyProfile.native
-precondition(native.preservesUpscaling && !native.locks4K && native.allowsInterpolation)
+precondition(native.allowsInterpolation)
 precondition(native.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 0, recentPresentation: true, capturing: false))
 precondition(!native.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(!native.allowsGeneratedFrame(inFlight: 0, gpuPending: 1))
@@ -64,7 +64,7 @@ precondition(NativeRenderGeometry.make(source: source, display: SIMD2(0, 1320), 
 print("Verified native fit/fill geometry and fixed low-latency policy.")
 
 let priority = LatencyProfile.qualityPriority
-precondition(priority.preservesUpscaling && priority.allowsInterpolation)
+precondition(priority.allowsInterpolation)
 precondition(!priority.shouldDropDecodedFrame(gpuPending: 1, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(!priority.shouldDropDecodedFrame(gpuPending: 0, presentationPending: 1, recentPresentation: true, capturing: false, interpolating: true))
 precondition(priority.smoothingDepthLimit == 1 && priority.smoothingCalmSeconds == 3)
@@ -85,7 +85,41 @@ precondition(FrameGenerationCadence.canInterpolate(displayHz: 60, gameFrameInter
 precondition(!FrameGenerationCadence.canInterpolate(displayHz: 0, gameFrameInterval: 1.0 / 30))
 print("Verified display-aware frame generation cadence without stream downgrade.")
 
-precondition(LatencyProfile.selectableProfiles.allSatisfy { $0.preservesUpscaling && $0.allowsInterpolation })
+let streamInterval = 1.0 / 60.0
+var cadence = FrameGenerationCadence()
+// Alternate new and repeat pictures for a 30 FPS game in a 60 FPS stream.
+for i in 0..<16 {
+	let gap = cadence.observe(repeated: i % 2 == 1, streamInterval: streamInterval)
+	if gap != nil { cadence.didSubmitRealFrame() }
+}
+precondition(cadence.alternatingRepeats)
+for _ in 0..<30 {
+	let gap = cadence.observe(repeated: false, streamInterval: streamInterval)
+	precondition(gap == 2 * streamInterval)
+	// The previous real picture awaits its refresh, but the GPU is ready.
+	precondition(priority.allowsGeneratedFrame(inFlight: 1, gpuPending: 0))
+	precondition(FrameGenerationCadence.canInterpolate(displayHz: 60, gameFrameInterval: gap!))
+	cadence.didSubmitRealFrame()
+	// A repeat arriving while both members of the pair await presentation
+	// is observed and discarded before it can count as a queue drop.
+	precondition(cadence.observe(repeated: true, streamInterval: streamInterval) == nil)
+}
+// When the original really was dropped, its repeat is still a real picture.
+precondition(cadence.observe(repeated: false, streamInterval: streamInterval) == 2 * streamInterval)
+precondition(priority.shouldDropDecodedFrame(gpuPending: 2, presentationPending: 2,
+	recentPresentation: true, capturing: false, interpolating: true))
+precondition(cadence.observe(repeated: true, streamInterval: streamInterval) == streamInterval)
+cadence.didSubmitRealFrame()
+precondition(cadence.observe(repeated: false, streamInterval: streamInterval) == 2 * streamInterval)
+cadence.didSubmitRealFrame()
+for _ in 0..<16 {
+	precondition(cadence.observe(repeated: false, streamInterval: streamInterval) == streamInterval)
+	cadence.didSubmitRealFrame()
+}
+precondition(!cadence.alternatingRepeats)
+print("Verified 30-to-60 cadence with one pending presentation, repeat suppression, and recovery of a dropped original.")
+
+precondition(LatencyProfile.selectableProfiles.allSatisfy(\.allowsInterpolation))
 precondition(ConnectionRetryTiming.settingsDelay(attempt: 1, fast: true) == 0.8)
 precondition(ConnectionRetryTiming.settingsDelay(attempt: 2, fast: true) == 1.5)
 precondition(ConnectionRetryTiming.settingsDelay(attempt: 3, fast: true) == 3)

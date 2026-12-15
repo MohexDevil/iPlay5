@@ -1,19 +1,17 @@
-name: Experimental PSN transport compile
+name: Standalone PSN transport compile
 on:
+  # Native code changes already run through the IPA workflow and its verified cache.
   workflow_dispatch:
   push:
     branches:
       - psn-remote-play
     paths:
-      - vendor/**
-      - ChiakiKit/**
-      - scripts/build-chiaki.sh
       - .github/workflows/psn-transport-test.yml
 permissions:
   contents: read
 jobs:
   transport:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
         with:

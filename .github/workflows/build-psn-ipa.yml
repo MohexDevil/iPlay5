@@ -16,19 +16,27 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/psn-remote-play'
-    runs-on: macos-latest
+    # Compile the arm64 iOS slice on the Intel pool. The previous hosted arm64 job never acquired a runner.
+    runs-on: macos-26-intel
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
 
-      - name: Test actual render resolution reporting
+      - name: Test rendered output and frame pacing
         run: |
           swiftc App/Models/RenderedVideoOutput.swift Tests/RenderedVideoOutput/main.swift -o "$RUNNER_TEMP/render-tests"
           "$RUNNER_TEMP/render-tests"
+
+      - name: Test automatic bitrate selection
+        run: |
+          swiftc App/Models/InternetStreamProfile.swift Tests/InternetStreamProfile/main.swift -o "$RUNNER_TEMP/speed-tests"
+          "$RUNNER_TEMP/speed-tests"
 
       - name: Compute native cache key
         id: native-key
@@ -64,7 +72,9 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
-          xcodebuild -downloadComponent MetalToolchain || true
+          if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
 
       - name: Install native test and build tools
         if: steps.native-cache.outputs.cache-hit != 'true'
@@ -72,13 +82,22 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew list --versions openssl@3 >/dev/null || brew install openssl@3
-          brew list --versions json-c >/dev/null || brew install json-c
-          command -v cmake >/dev/null && command -v ninja >/dev/null || brew install cmake ninja
+          missing=()
+          for package in openssl@3 json-c curl libevent miniupnpc; do
+            brew list --versions "$package" >/dev/null || missing+=("$package")
+          done
+          command -v cmake >/dev/null || missing+=(cmake)
+          command -v ninja >/dev/null || missing+=(ninja)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            brew install "${missing[@]}"
+          fi
 
       - name: Test PSN session start, registration, UDP discovery and media negotiation
         if: steps.native-cache.outputs.cache-hit != 'true'
-        run: JSON_C_ROOT="$(brew --prefix json-c)" OPENSSL_ROOT="$(brew --prefix openssl@3)" scripts/test-psn-native.sh
+        run: |
+          JSON_C_ROOT="$(brew --prefix json-c)" OPENSSL_ROOT="$(brew --prefix openssl@3)" \
+          CURL_ROOT="$(brew --prefix curl)" LIBEVENT_ROOT="$(brew --prefix libevent)" \
+          MINIUPNPC_ROOT="$(brew --prefix miniupnpc)" scripts/test-psn-native.sh
 
       - name: Build PSN ChiakiKit
         if: steps.native-cache.outputs.cache-hit != 'true'
@@ -117,6 +136,11 @@ jobs:
           unzip -q build/iPlay5.ipa -d "$ipa_check"
           app="$ipa_check/Payload/iPlay5.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :IPlay5SourceCommit' "$app/Info.plist")" = "$GITHUB_SHA"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :IPlay5SourceRef' "$app/Info.plist")" = "$GITHUB_REF_NAME"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:0' "$app/Info.plist")" = 1
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:1' "$app/Info.plist")" = 2
+          xcrun lipo -verify_arch arm64 "$app/iPlay5"
           xcrun nm -U "$app/iPlay5" > "$ipa_check/symbols.txt"
           grep -E ' _ck_session_create_psn$' "$ipa_check/symbols.txt"
           grep -E ' _chiaki_holepunch_session_punch_hole$' "$ipa_check/symbols.txt"
@@ -141,4 +165,5 @@ jobs:
           name: iPlay5-PSN-IPA-${{ github.run_number }}
           path: build/iPlay5.ipa
           if-no-files-found: error
+          compression-level: 0
 

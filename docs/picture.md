@@ -6,9 +6,9 @@ Settings › Video (also in the stream menu, and per console in [console setting
 
 | Setting    | Options             | Default                                                                            |
 | ---------- | ------------------- | ---------------------------------------------------------------------------------- |
-| Resolution | 720p, 1080p         | 1080p                                                                              |
+| Resolution | 360p, 540p, 720p, 1080p | 1080p                                                                          |
 | Frame rate | 30, 60 fps          | 60 fps                                                                             |
-| Bitrate    | 5 to 200 Mbps       | 30 Mbps (the starting point when [Auto bitrate](connection.md#auto-bitrate) is on) |
+| Bitrate    | 2 to 200 Mbps       | 30 Mbps (the starting point when [Auto bitrate](connection.md#auto-bitrate) is on) |
 | Codec      | H.265 (HEVC), H.264 | H.265                                                                              |
 | HDR        | On, Off             | Off                                                                                |
 
@@ -16,6 +16,7 @@ Settings › Video (also in the stream menu, and per console in [console setting
 - The PS5 may send less than the bitrate you ask for. Stats show what you're actually getting.
 - Above 100 Mbps needs a strong connection, ideally the PS5 on Ethernet and 5 GHz or 6 GHz Wi-Fi, or you may see stutter.
 - Changing these reconnects the stream.
+- **Test speed and optimise** measures internet download speed and applies suitable video settings when you ask. See [Test speed and optimise](connection.md#test-speed-and-optimise).
 
 Video is decoded by the phone's hardware and drawn with Metal at the screen's native resolution, with each frame going to the screen as soon as it's decoded.
 
@@ -45,11 +46,13 @@ Simple stream stats show **1080p → 4K FX** when the GPU has completed a 3840×
 Settings › Display › Frame generation, or the **FG** button in the bottom-right corner of the stream (tap the corner to reveal it, tap again to toggle). Off by default.
 
 - Makes an in-between frame for each pair the PS5 sends, so 30 fps looks like 60 and 60 like 120. It costs half a frame of extra delay.
-- 60 fps streams need the 120 Hz screen.
-- 30 fps games in a 60 fps stream send each frame twice. iPlay5 spots a steady repeat pattern and generates from 30 to 60 instead.
+- A game producing 60 distinct frames per second needs a 120 Hz screen to show all its generated frames.
+- 30 fps games in a 60 fps stream send each frame twice. iPlay5 follows that repeat pattern even during renderer queue pressure. It can interpolate to 60 fps on a 60 Hz screen and use the second copy when the first is skipped.
 - It skips the in-between frame across stream hitches, blends on fades instead of inventing motion, and keeps map icons and labels steady.
 - If the phone can't keep up (for example when it gets warm), it steps its quality down and back up when there's room.
 - Advanced stats show what it's doing.
+
+Frame generation can prepare the next pair while a GPU-complete picture waits for its screen refresh. Real and generated pictures use the selected upscaling mode.
 
 To report a frame generation problem, see [frame capture](troubleshooting.md#frame-capture).
 

@@ -13,8 +13,7 @@ This policy covers iPlay5 however you installed it: from the App Store, TestFlig
 
 - **Your PS5:** the stream, your controller input and (if you turn on **Microphone**) your voice go directly between your device and your console, over your local network or the remote address you give it.
 - **Sony's sign-in service:** when you tap **Sign in to PSN** while linking a console, you sign in on Sony's own page so iPlay5 can look up the PSN account ID that Remote Play linking needs. iPlay5 keeps the account ID and doesn't keep your password or sign-in token. Sony's [privacy policy](https://www.playstation.com/legal/privacy-policy/) covers that sign-in.
-
-Nothing is sent anywhere else.
+- **Cloudflare's speed test:** when you tap **Test speed and optimise**, Cloudflare receives the public IP address of your connection and standard HTTPS request information to serve the test downloads. iPlay5 calculates the measured rate on your device and does not include your PSN account, console information or credentials in the request. See [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 
 ## Permissions
 

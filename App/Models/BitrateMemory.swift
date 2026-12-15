@@ -70,7 +70,11 @@ final class BitrateMemory {
 
 		if report.averageLoss >= 0.01 || lostPerMinute >= 2 {
 			// Lossy: back off a quarter, and don't climb back to this soon
-			entry.bitrateMbps = max(10, min(rate - 5, Self.roundDown5(Double(rate) * 0.75)))
+			if rate >= 15 {
+				entry.bitrateMbps = max(10, min(rate - 5, Self.roundDown5(Double(rate) * 0.75)))
+			} else {
+				entry.bitrateMbps = max(2, Int(Double(rate) * 0.75))
+			}
 			entry.ceilingMbps = rate
 			entry.cleanStreak = 0
 			log.notice("Auto bitrate: \(rate) Mbps lost \(percent, privacy: .public), \(report.lostFrames) frames in \(report.seconds) s, next time \(entry.bitrateMbps) Mbps")

@@ -49,10 +49,13 @@ struct ConnectionCheck {
 		if averageLoss >= 0.01 || lost >= 3 {
 			// Aim well under what was getting through, so there's headroom for busier scenes
 			let basis = peak > 1 ? min(Double(requested), peak) : Double(requested)
-			let suggestion = min(requested - 5, max(10, Self.roundDown5(basis * 0.7)))
+			let suggestion = requested >= 15
+				? min(requested - 5, max(10, Self.roundDown5(basis * 0.7)))
+				: max(2, min(requested - 1, Int(basis * 0.7)))
+			let canLowerBitrate = suggestion < requested
 			let smoothing = !settings.networkSmoothing
 			var detail = "\(lossText) of packets and \(framesText) were lost in \(Self.duration) seconds at \(requested) Mbps."
-			if suggestion >= 10, suggestion < requested {
+			if canLowerBitrate {
 				detail += " Try \(suggestion) Mbps\(smoothing ? " with network smoothing on" : "")."
 			} else if smoothing {
 				detail += " The bitrate is already low, so try network smoothing, or move closer to the router."
@@ -61,7 +64,7 @@ struct ConnectionCheck {
 			}
 			return ConnectionCheckResult(
 				verdict: .tooHigh, title: "Your connection is dropping video", detail: detail + pingNote,
-				bitrateMbps: suggestion >= 10 && suggestion < requested ? suggestion : nil,
+				bitrateMbps: canLowerBitrate ? suggestion : nil,
 				networkSmoothing: smoothing ? true : nil)
 		}
 
@@ -81,7 +84,7 @@ struct ConnectionCheck {
 				detail: "Nothing was lost, but the PS5 only sent up to \(Int(peak.rounded())) of the \(requested) Mbps you asked for. That's normal on menus and quiet scenes. Check again during busy gameplay to see whether a higher bitrate would hold up." + pingNote)
 		}
 		if requested < 100 {
-			let suggestion = min(100, Self.roundDown5(Double(requested) * 1.5))
+			let suggestion = min(100, max(requested + 1, Self.roundDown5(Double(requested) * 1.5)))
 			return ConnectionCheckResult(
 				verdict: .roomToGrow, title: "Clean connection",
 				detail: "No loss at \(requested) Mbps. You could try \(suggestion) Mbps for a sharper picture in busy scenes, then check again." + pingNote,

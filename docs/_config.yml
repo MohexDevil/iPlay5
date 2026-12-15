@@ -102,3 +102,8 @@ defaults:
     values:
       nav_order: 11
       description: iPlay5's privacy policy. It collects no data, has no accounts, analytics or ads, and only talks to your PS5 and Sony's sign-in page.
+  - scope:
+      path: psn-investigation.md
+    values:
+      nav_order: 12
+      description: Análise do transporte PSN, histórico das builds, comparação com Chiaki-ng e limites da validação.

@@ -294,13 +294,14 @@ final class StreamSession {
 		configureRenderer()
 		renderer.resetSmoothing()
 		renderer.setPaused(paused)
-		lastGenerated = renderer.generatedFrames
+		let generation = renderer.frameGenerationStats
+		lastGenerated = generation.generated
 		let presentation = renderer.presentationCounts
 		lastPresented = presentation.total
 		lastPresentedGenerated = presentation.generated
 		lastPresentationSample = ProcessInfo.processInfo.systemUptime
-		lastSkipped = renderer.skippedFrames
-		lastRepeated = renderer.repeatedFrames
+		lastSkipped = generation.skipped
+		lastRepeated = generation.repeated
 
 		var config = CKSessionConfig()
 		let size = settings.resolution.size
@@ -1244,6 +1245,7 @@ final class StreamSession {
 		s.displayHz = renderer?.displayHz ?? 0
 		if let renderer {
 			let presentation = renderer.presentationCounts
+			let generation = renderer.frameGenerationStats
 			let latency = renderer.latencyStats
 			s.renderQueueDepth = latency.queued
 			s.gpuQueueDepth = latency.gpuQueued
@@ -1252,19 +1254,19 @@ final class StreamSession {
 			s.renderGPUMs = latency.gpuMs
 			s.presentedFPS = FrameRateMetrics.rate(delta: presentation.total - lastPresented, elapsed: elapsed)
 			s.presentedGeneratedFPS = FrameRateMetrics.rate(delta: presentation.generated - lastPresentedGenerated, elapsed: elapsed)
-			s.estimatedGameFPS = FrameRateMetrics.estimatedGameFPS(streamFPS: s.fps, alternatingRepeats: renderer.detectedAlternatingRepeats)
+			s.estimatedGameFPS = FrameRateMetrics.estimatedGameFPS(streamFPS: s.fps, alternatingRepeats: generation.alternating)
 			lastPresented = presentation.total
 			lastPresentedGenerated = presentation.generated
 			lastPresentationSample = now
 			s.frameGenActive = frameGenerationActive
-			s.generatedFPS = renderer.generatedFrames - lastGenerated
-			s.skippedFrames = renderer.skippedFrames - lastSkipped
-			s.repeatedFrames = renderer.repeatedFrames - lastRepeated
-			s.generateMs = renderer.generateMs
-			s.frameGenStatus = renderer.frameGenStatus
-			lastGenerated = renderer.generatedFrames
-			lastSkipped = renderer.skippedFrames
-			lastRepeated = renderer.repeatedFrames
+			s.generatedFPS = Int((FrameRateMetrics.rate(delta: generation.generated - lastGenerated, elapsed: elapsed) ?? 0).rounded())
+			s.skippedFrames = generation.skipped - lastSkipped
+			s.repeatedFrames = generation.repeated - lastRepeated
+			s.generateMs = generation.gpuMs
+			s.frameGenStatus = generation.status
+			lastGenerated = generation.generated
+			lastSkipped = generation.skipped
+			lastRepeated = generation.repeated
 		}
 		updateAdaptiveLatency(s)
 		s.activeLatencyProfile = activeLatencyProfile

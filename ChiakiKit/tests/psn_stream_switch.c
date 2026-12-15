@@ -49,6 +49,55 @@ static void expect_quiet(int fd)
 	assert(errno == EAGAIN || errno == EWOULDBLOCK);
 }
 
+static void check_rudp_exchange(void)
+{
+	int pair[2];
+	assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0);
+	ChiakiLog log;
+	chiaki_log_init(&log, 0, NULL, NULL);
+	ChiakiRudp rudp = chiaki_rudp_init(&pair[0], &log);
+	assert(rudp);
+
+	// A late holepunch response, a short packet, a stale ACK and a truncated
+	// frame precede the expected INIT response inside a compound datagram.
+	const uint8_t probe[88] = { 0x07, 0, 0, 0 };
+	const uint8_t short_packet[] = { 0x00 };
+	const uint8_t ack[] = { 0xc0, 0x0c, 0x24, 0x4f, 0x24, 0x4f, 0x24, 0x30, 0x00, 0x01, 0x00, 0x01 };
+	const uint8_t truncated[] = { 0xc0, 0x14, 0x24, 0x4f, 0x24, 0x4f, 0xd0, 0x00, 0x00, 0x01 };
+	const uint8_t response[] = {
+		0xc0, 0x0c, 0x24, 0x4f, 0x24, 0x4f, 0x24, 0x30, 0x00, 0x01, 0x00, 0x01,
+		0xc0, 0x10, 0x24, 0x4f, 0x24, 0x4f, 0xd0, 0x00, 0x12, 0x34, 0, 0, 0, 0, 0, 0,
+	};
+	assert(send(pair[1], probe, sizeof(probe), 0) == sizeof(probe));
+	assert(send(pair[1], short_packet, sizeof(short_packet), 0) == sizeof(short_packet));
+	assert(send(pair[1], ack, sizeof(ack), 0) == sizeof(ack));
+	assert(send(pair[1], truncated, sizeof(truncated), 0) == sizeof(truncated));
+	assert(send(pair[1], response, sizeof(response), 0) == sizeof(response));
+
+	RudpMessage message;
+	assert(chiaki_rudp_send_recv(rudp, &message, NULL, 0, 0, INIT_REQUEST, INIT_RESPONSE, 8, 1) == CHIAKI_ERR_SUCCESS);
+	assert(message.type == INIT_RESPONSE && message.remote_counter == 0x1235);
+	chiaki_rudp_message_pointers_free(&message);
+	uint8_t sent[32];
+	assert(recv(pair[1], sent, sizeof(sent), MSG_DONTWAIT) == 22);
+	assert(sent[6] == (INIT_REQUEST >> 8));
+	expect_quiet(pair[1]);
+
+	const uint8_t finish[] = { 0xc0, 0x08, 0x24, 0x4f, 0x24, 0x4f, 0xc0, 0x00 };
+	assert(send(pair[1], finish, sizeof(finish), 0) == sizeof(finish));
+	assert(chiaki_rudp_send_recv(rudp, &message, NULL, 0, 0x1235, ACK, FINISH, 0, 1) == CHIAKI_ERR_SUCCESS);
+	assert(message.type == FINISH && message.data_size == 0);
+	chiaki_rudp_message_pointers_free(&message);
+	assert(recv(pair[1], sent, sizeof(sent), MSG_DONTWAIT) == 14);
+	assert(sent[6] == (ACK >> 8));
+	expect_quiet(pair[1]);
+
+	chiaki_rudp_stop(rudp);
+	assert(chiaki_rudp_send_recv(rudp, &message, NULL, 0, 0, INIT_REQUEST, INIT_RESPONSE, 8, 1) == CHIAKI_ERR_CANCELED);
+	chiaki_rudp_fini(rudp);
+	close(pair[1]);
+}
+
 static void check_startup(bool psn)
 {
 	int pair[2];
@@ -112,6 +161,7 @@ int main(void)
 {
 	check_startup(false);
 	check_startup(true);
-	puts("LAN keyboard and DualSense, PSN control frames and stream-switch ACK order passed");
+	check_rudp_exchange();
+	puts("LAN keyboard and DualSense, PSN stream-switch ACK order and RUDP datagram handling passed");
 	return 0;
 }

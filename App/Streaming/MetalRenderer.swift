@@ -98,20 +98,14 @@ final class MetalRenderer {
 	private let frameGenerator: FrameGenerator?
 	/// Video thread only: the generator used for the last frame (nil when off)
 	private var activeGenerator: FrameGenerator?
+	private var generatorStreamGeneration = 0
 	/// Video thread only: the last real frame, kept for the next in-between
 	private var previous: (luma: CVMetalTexture, chroma: CVMetalTexture)?
 	/// Drawables handed to Core Animation but not on screen yet
 	private var inFlight = 0
-	/// Video thread only: a coarse grid of the last new frame's luma, to spot
-	/// repeats, and how many stream frames ago that frame came
+	/// Video thread only: luma samples from the preceding decoded picture.
 	private var lastSignature: [UInt8] = []
-	private var framesSinceNew = 1
-	/// Video thread only: whether each of the last 16 stream frames looked like
-	/// a repeat of the one before (bit 0 newest), and whether repeats are being
-	/// dropped because the stream settled into a 30 fps pattern (see `noteRepeat`)
-	private var repeatHistory: UInt16 = 0
-	private var repeatHistoryCount = 0
-	private var dropRepeats = false
+	private var gameCadence = FrameGenerationCadence()
 	/// Video thread only: when the last new frame arrived, and whether the
 	/// stream lost frames since (see `noteLostFrames`)
 	private var lastNewFrameAt: CFTimeInterval = 0
@@ -134,18 +128,14 @@ final class MetalRenderer {
 	private var presentedGeneratedCount = 0
 	private var alternatingRepeatsDetected = false
 	var presentationCounts: (total: Int, generated: Int) { lock.withLock { (presentedCount, presentedGeneratedCount) } }
-	var detectedAlternatingRepeats: Bool { lock.withLock { alternatingRepeatsDetected } }
-	/// Frames made by frame generation, and skipped because we were behind (stats)
-	private(set) var generatedFrames = 0
-	private(set) var skippedFrames = 0
-	/// Repeats of the last frame dropped while generating (a 30 fps game in a 60 fps stream) (stats)
-	private(set) var repeatedFrames = 0
-	/// In-between frames not made because frames before the real one were lost or late (stats)
-	private(set) var gapFrames = 0
-	/// GPU time to make one in-between frame, smoothed (stats)
-	private(set) var generateMs: Double = 0
-	/// Frame generation's quality level when it's stepped down (stats)
-	private(set) var frameGenStatus: String?
+	private var generatedFrames = 0
+	private var skippedFrames = 0
+	private var repeatedFrames = 0
+	private var generateMs: Double = 0
+	private var frameGenStatus: String?
+	var frameGenerationStats: (generated: Int, skipped: Int, repeated: Int, gpuMs: Double, status: String?, alternating: Bool) {
+		lock.withLock { (generatedFrames, skippedFrames, repeatedFrames, generateMs, frameGenStatus, alternatingRepeatsDetected) }
+	}
 	/// The screen's current refresh rate, from the display link (stats)
 	private var measuredDisplayHz: Double = 0
 	private var requestedDisplayHz: Double = 60
@@ -197,14 +187,13 @@ final class MetalRenderer {
 	func attach(_ layer: CAMetalLayer) {
 		layer.device = device
 		layer.framebufferOnly = true
-		layer.maximumDrawableCount = 3
+		layer.maximumDrawableCount = LatencyProfile.drawableCount
 		layer.isOpaque = true
 		layer.backgroundColor = UIColor.black.cgColor
 		lock.withLock { self.layer = layer }
 		applyOutputMode(to: layer)
 	}
 
-	/// Frame generation should only be on when the screen can show twice `fps`
 	func configure(
 		hdr: Bool, displayMode: DisplayMode, upscaling: UpscalingMode, frameGeneration: Bool, fps: Int, frameCapture: Bool,
 		smoothing: Bool, screenHz: Int, latencyProfile: LatencyProfile = .native
@@ -365,22 +354,19 @@ final class MetalRenderer {
 		if let pacer = lock.withLock({ pacer }), pacer.submit(pixelBuffer, lost: lost) {
 			return
 		}
-		renderLock.withLock {
-			if lost { lostSinceNew = true }
-			render(pixelBuffer)
-		}
+		renderPaced(pixelBuffer, lost: lost)
 	}
 
-	/// A frame the smoothing buffer held back, now due. Pacer thread.
+	/// Drawn either as received or when the smoothing buffer releases the frame.
 	private func renderPaced(_ pixelBuffer: CVPixelBuffer, lost: Bool) {
 		renderLock.withLock {
-			if lost { lostSinceNew = true }
-			render(pixelBuffer)
+			// Release CAMetalDrawable references promptly on both long-lived threads.
+			autoreleasepool { render(pixelBuffer, lost: lost) }
 		}
 	}
 
 	/// Call with `renderLock` held
-	private func render(_ pixelBuffer: CVPixelBuffer) {
+	private func render(_ pixelBuffer: CVPixelBuffer, lost: Bool) {
 		let renderStartedAt = CACurrentMediaTime()
 		lock.lock()
 		let layer = self.layer
@@ -392,29 +378,25 @@ final class MetalRenderer {
 		let paused = self.paused
 		let frameGeneration = self.frameGeneration
 		let interval = frameInterval
-		let inFlight = self.inFlight
 		let latencyProfile = self.latencyProfile
-		let gpuPending = self.gpuPending
-		let recentPresentation = lastPresentationAt > 0 && renderStartedAt - lastPresentationAt < 0.1
 		let generateMs = self.generateMs
 		let displayCadence = measuredDisplayHz > 0 ? min(measuredDisplayHz, requestedDisplayHz) : requestedDisplayHz
 		let capture = self.capture
 		lock.unlock()
 
 		let generator = paused ? nil : pickGenerator(frameGeneration)
-		if generator !== activeGenerator {
+		if generator !== activeGenerator || generatorStreamGeneration != streamGeneration {
 			previous = nil
 			activeGenerator?.reset()
 			activeGenerator = generator
+			generatorStreamGeneration = streamGeneration
 			lastSignature = []
-			framesSinceNew = 1
-			repeatHistory = 0
-			repeatHistoryCount = 0
-			dropRepeats = false
+			gameCadence = FrameGenerationCadence()
 			lastNewFrameAt = 0
 			lostSinceNew = false
 			lock.withLock { self.generateMs = 0; self.alternatingRepeatsDetected = false }
 		}
+		if lost { lostSinceNew = true }
 		if let capture {
 			let name =
 				generator.map {
@@ -423,59 +405,55 @@ final class MetalRenderer {
 			capture.frameStart(generator: name, streamFps: Int((1 / interval).rounded()))
 		}
 		guard !paused, let layer, target.width > 0, target.height > 0, let cache = textureCache else { return }
-		// Drop a decoded picture rather than waiting behind stale pictures. Never drop compressed reference frames.
-		if latencyProfile.shouldDropDecodedFrame(gpuPending: gpuPending, presentationPending: inFlight,
-			recentPresentation: recentPresentation, capturing: capture != nil, interpolating: generator != nil) {
-			lock.withLock { latencyDrops += 1 }
-			lostSinceNew = true
-			return
-		}
-
 		let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
 		let tenBit = pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
 			|| pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
 		let fullRange = pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 			|| pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
 
-		// A 30 fps game in a 60 fps stream sends every frame twice. Generating
-		// between a frame and its repeat is wasted (and leaves the output
-		// uneven), so while generating, repeats are dropped and the in-between
-		// goes halfway between the two different frames, spread over the time
-		// the game frame lasts. Up to two repeats in a row (20 fps); after that
-		// the frame counts as new, so a still scene keeps updating. Only once the
-		// stream shows a steady new/repeat pattern: in a 60 fps game a frame with
-		// little motion can look like a repeat, and dropping it is a visible hitch.
+		// Observe wire repeats before dropping pictures for renderer pressure.
+		// In a 30 fps game the second copy may arrive while both drawables for
+		// the first copy are still queued. Discarding that copy is not frame loss.
 		var gap = interval
-		// Frames lost, or a hitch (the console or network stalled): the last
-		// real frame and this one can be several game frames apart, too far
-		// for the motion search, so blending them makes things vanish or
-		// smear. Show only the real frame then.
-		var discontinuity = false
 		if generator != nil {
 			let signature = Self.lumaSignature(pixelBuffer, tenBit: tenBit)
-			let looksRepeated = Self.isRepeat(signature, of: lastSignature)
-			noteRepeat(looksRepeated)
-			if dropRepeats, looksRepeated, framesSinceNew < 3 {
-				framesSinceNew += 1
-				repeatedFrames += 1
+			let repeated = Self.isRepeat(signature, of: lastSignature)
+			lastSignature = signature
+			let wasAlternating = gameCadence.alternatingRepeats
+			let gameInterval = gameCadence.observe(repeated: repeated, streamInterval: interval)
+			if wasAlternating != gameCadence.alternatingRepeats {
+				let alternating = gameCadence.alternatingRepeats
+				lock.withLock { alternatingRepeatsDetected = alternating }
+				log.notice("Frame gen: alternating stream repeats \(alternating ? "detected" : "ended", privacy: .public)")
+			}
+			guard let gameInterval else {
+				lock.withLock { repeatedFrames += 1 }
 				capture?.note(.repeated, pair: realFrames)
 				return
 			}
-			gap = interval * Double(framesSinceNew)
-			lastSignature = signature
-			framesSinceNew = 1
-			let now = CACurrentMediaTime()
-			discontinuity = lostSinceNew || (lastNewFrameAt > 0 && now - lastNewFrameAt > gap * 2.5)
-			lastNewFrameAt = now
-			lostSinceNew = false
+			gap = gameInterval
 		}
-		realFrames += 1
+		// Skip stale decoded pictures without discarding compressed reference frames.
+		let drop = lock.withLock {
+			let recentPresentation = lastPresentationAt > 0 && CACurrentMediaTime() - lastPresentationAt < 0.1
+			return latencyProfile.shouldDropDecodedFrame(gpuPending: gpuPending, presentationPending: inFlight,
+				recentPresentation: recentPresentation, capturing: capture != nil, interpolating: generator != nil)
+		}
+		if drop {
+			lock.withLock { latencyDrops += 1 }
+			lostSinceNew = true
+			return
+		}
+		let discontinuity = lostSinceNew || (lastNewFrameAt > 0 && renderStartedAt - lastNewFrameAt > gap * 2.5)
 
 		guard let luma = makeTexture(pixelBuffer, plane: 0, format: tenBit ? .r16Unorm : .r8Unorm, cache: cache),
 			let chroma = makeTexture(pixelBuffer, plane: 1, format: tenBit ? .rg16Unorm : .rg8Unorm, cache: cache),
 			let lumaTex = CVMetalTextureGetTexture(luma),
 			let chromaTex = CVMetalTextureGetTexture(chroma)
-		else { return }
+		else {
+			lostSinceNew = true
+			return
+		}
 
 		// Colour metadata from the stream
 		let transfer = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey, nil) as? String
@@ -537,7 +515,6 @@ final class MetalRenderer {
 			#endif
 		}
 
-		@discardableResult
 		func drawFrame(luma: MTLTexture, chroma: MTLTexture, to texture: MTLTexture, in buffer: MTLCommandBuffer) -> RenderedVideoOutput? {
 			let drawable = SIMD2(texture.width, texture.height)
 			if useMetalFX, drawMetalFX(luma: luma, chroma: chroma, uniforms: uniforms, size: scaledSize, inputSize: scalerInput,
@@ -548,7 +525,13 @@ final class MetalRenderer {
 			return RenderedVideoOutput(metalFX: nil, drawable: drawable)
 		}
 
-		guard var commandBuffer = queue.makeCommandBuffer() else { return }
+		// Reserve the real picture first so optional interpolation cannot take
+		// the last drawable and block real video presentation.
+		guard var commandBuffer = queue.makeCommandBuffer(), let realDrawable = layer.nextDrawable() else {
+			lostSinceNew = true
+			return
+		}
+		realFrames += 1
 
 		// Frame generation: show the in-between frame now and the real one half a
 		// frame later. Costs half a frame of delay, since the in-between needs
@@ -569,17 +552,20 @@ final class MetalRenderer {
 				}
 				// Under queue pressure, show only the real frame according to the selected latency profile.
 				if !FrameGenerationCadence.canInterpolate(displayHz: displayCadence, gameFrameInterval: gap) {
-					lock.withLock { frameGenStatus = "waiting for slower game cadence" }
-					skippedFrames += 1
+					lock.withLock {
+						frameGenStatus = "waiting for slower game cadence"
+						skippedFrames += 1
+					}
 					capture?.note(.skipped, pair: realFrames)
 				} else if discontinuity {
-					gapFrames += 1
+					lock.withLock { skippedFrames += 1 }
 					capture?.note(.gap, pair: realFrames)
-				} else if !latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending) {
-					skippedFrames += 1
+				} else if !lock.withLock({ latencyProfile.allowsGeneratedFrame(inFlight: inFlight, gpuPending: gpuPending) }) {
+					lock.withLock { skippedFrames += 1 }
 					capture?.note(.skipped, pair: realFrames)
-				} else if let drawable = layer.nextDrawable(), let outLuma = generator.outLuma,
-					let outChroma = generator.outChroma
+				} else if let outLuma = generator.outLuma, let outChroma = generator.outChroma,
+					let drawBuffer = queue.makeCommandBuffer(), let realBuffer = queue.makeCommandBuffer(),
+					let drawable = layer.nextDrawable()
 				{
 					generator.interpolate(
 						previous: (prevLuma, prevChroma), current: (lumaTex, chromaTex), into: commandBuffer)
@@ -589,31 +575,22 @@ final class MetalRenderer {
 						_ = (previous, luma, chroma)
 						let ms = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
 						guard let self, ms > 0 else { return }
-						self.lock.withLock { self.generateMs = self.generateMs == 0 ? ms : self.generateMs * 0.9 + ms * 0.1 }
-					}
-					commandBuffer.commit()
-					guard let drawBuffer = queue.makeCommandBuffer() else { return }
-					commandBuffer = drawBuffer
-					// Preserve the 4K pass for real frames; under queue pressure, use
-					// the cheaper sharp draw for the generated frame to reduce latency.
-					if to4K && !latencyProfile.preservesUpscaling && (inFlight > 0 || generateMs > gap * 350) {
-						var fastUniforms = uniforms
-						fastUniforms.bicubic = 1
-						if !draw(luma: outLuma, chroma: outChroma, uniforms: &fastUniforms, to: drawable.texture, in: commandBuffer) {
-							drawFrame(luma: outLuma, chroma: outChroma, to: drawable.texture, in: commandBuffer)
+						self.lock.withLock {
+							guard self.streamGeneration == streamGeneration else { return }
+							self.generateMs = self.generateMs == 0 ? ms : self.generateMs * 0.9 + ms * 0.1
 						}
-					} else {
-						drawFrame(luma: outLuma, chroma: outChroma, to: drawable.texture, in: commandBuffer)
 					}
-					let seq = capture?.reserve(.generated, pair: realFrames)
-					if let seq { capturedGenerated = (seq, outLuma, outChroma) }
-					track(drawable, in: commandBuffer, captureSeq: seq, capture: capture, renderGeneration: streamGeneration, isGenerated: true)
-					commandBuffer.present(drawable)
 					commandBuffer.commit()
-					generatedFrames += 1
-					generated = true
-					guard let next = queue.makeCommandBuffer() else { return }
-					commandBuffer = next
+					if drawFrame(luma: outLuma, chroma: outChroma, to: drawable.texture, in: drawBuffer) != nil {
+						let seq = capture?.reserve(.generated, pair: realFrames)
+						if let seq { capturedGenerated = (seq, outLuma, outChroma) }
+						track(drawable, in: drawBuffer, captureSeq: seq, capture: capture, renderGeneration: streamGeneration, isGenerated: true)
+						drawBuffer.present(drawable)
+						lock.withLock { generatedFrames += 1 }
+						generated = true
+					}
+					drawBuffer.commit()
+					commandBuffer = realBuffer
 				}
 			}
 			self.previous = (luma, chroma)
@@ -639,11 +616,11 @@ final class MetalRenderer {
 			}
 		}
 
-		guard let drawable = layer.nextDrawable() else {
+		guard let output = drawFrame(luma: lumaTex, chroma: chromaTex, to: realDrawable.texture, in: commandBuffer) else {
+			lostSinceNew = true
 			commandBuffer.commit()
 			return
 		}
-		let output = drawFrame(luma: lumaTex, chroma: chromaTex, to: drawable.texture, in: commandBuffer)
 		commandBuffer.addCompletedHandler { [weak self] result in
 			guard let self else { return }
 			self.lock.withLock {
@@ -653,47 +630,29 @@ final class MetalRenderer {
 				if result.status == .completed, ms > 0 { self.lastRealGPUMs = ms }
 			}
 		}
-		track(drawable, in: commandBuffer, captureSeq: realSeq, capture: capture,
+		track(realDrawable, in: commandBuffer, captureSeq: realSeq, capture: capture,
 			renderStartedAt: renderStartedAt, renderGeneration: streamGeneration)
 		#if targetEnvironment(simulator)
 		// The simulator has no paced presentation, so the real frame just follows the generated one
-		commandBuffer.present(drawable)
+		commandBuffer.present(realDrawable)
 		#else
 		if generated {
 			// Slightly under half, so a late frame doesn't push every following one later
-			commandBuffer.present(drawable, afterMinimumDuration: gap * 0.45)
+			commandBuffer.present(realDrawable, afterMinimumDuration: gap * 0.45)
 		} else {
-			commandBuffer.present(drawable)
+			commandBuffer.present(realDrawable)
 		}
 		#endif
 		commandBuffer.commit()
+		if generator != nil { gameCadence.didSubmitRealFrame() }
+		lastNewFrameAt = renderStartedAt
+		lostSinceNew = false
 		// Export HDR frames through the PNG-specific sRGB tone and gamut mapping path.
 		uniforms.transferMode = framePQ ? 3 : 0
 		lock.withLock {
+			guard self.streamGeneration == streamGeneration else { return }
 			screenshotFrame = ScreenshotFrame(luma: luma, chroma: chroma, uniforms: uniforms,
-				size: CGSize(width: drawable.texture.width, height: drawable.texture.height))
-		}
-	}
-
-	/// Tracks whether recent stream frames looked like repeats, and turns repeat
-	/// dropping on when they alternate new/repeat (a 30 fps game in a 60 fps
-	/// stream) and off when they stop. A 60 fps game never alternates: its odd
-	/// look-alike frame is isolated, and a still scene is a run of look-alikes.
-	/// Video thread only.
-	private func noteRepeat(_ repeated: Bool) {
-		repeatHistory = repeatHistory << 1 | (repeated ? 1 : 0)
-		repeatHistoryCount = min(repeatHistoryCount + 1, 16)
-		guard repeatHistoryCount == 16 else { return }
-		// Changes between neighbouring frames, out of 15; 30 fps gives about 15
-		let changes = ((repeatHistory ^ (repeatHistory >> 1)) & 0x7FFF).nonzeroBitCount
-		if !dropRepeats, changes >= 12 {
-			dropRepeats = true
-			lock.withLock { alternatingRepeatsDetected = true }
-			log.notice("Frame gen: stream repeats frames (30 fps game), dropping repeats")
-		} else if dropRepeats, changes < 8 {
-			dropRepeats = false
-			lock.withLock { alternatingRepeatsDetected = false }
-			log.notice("Frame gen: stream stopped repeating frames, showing every frame")
+				size: CGSize(width: realDrawable.texture.width, height: realDrawable.texture.height))
 		}
 	}
 
@@ -736,7 +695,7 @@ final class MetalRenderer {
 	private func pickGenerator(_ on: Bool) -> FrameGenerator? {
 		let picked = on ? frameGenerator : nil
 		let status: String? = on && picked == nil ? "generator unavailable" : picked.flatMap { $0.status.isEmpty ? nil : "quality \($0.status)" }
-		if status != frameGenStatus { lock.withLock { frameGenStatus = status } }
+		lock.withLock { frameGenStatus = status }
 		return picked
 	}
 

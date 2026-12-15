@@ -130,6 +130,8 @@ final class VideoDecoder {
 		let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [._1xRealTimePlayback], infoFlagsOut: &infoFlags) {
 			[weak self] status, _, imageBuffer, _, _ in
 			guard let self else { return }
+			// The renderer can wait for a drawable in this synchronous callback.
+			self.lastDecodeMs = (CACurrentMediaTime() - start) * 1000
 			guard status == noErr, let imageBuffer else {
 				self.failedFrames += 1
 				if Self.isSessionLost(status) { self.sessionLost = true }
@@ -138,7 +140,6 @@ final class VideoDecoder {
 			self.decodedFrames += 1
 			self.onFrame?(imageBuffer)
 		}
-		lastDecodeMs = (CACurrentMediaTime() - start) * 1000
 
 		// The output callback normally runs before the decode call returns
 		let failed = status != noErr || sessionLost || failedFrames > failedBefore

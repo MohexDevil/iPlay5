@@ -17,6 +17,14 @@ Remembers the bitrate that works for each console on each Wi-Fi network, so you 
 
 Networks are told apart by the phone's Wi-Fi subnet, so iPlay5 doesn't need location access to read the network name.
 
+## Test speed and optimise
+
+Before starting Remote Play, open **Settings › Video** and tap **Test speed and optimise**. The same button appears in a console's Video settings when **Custom settings** is on. iPlay5 measures your current internet download speed using two downloads from Cloudflare. It uses up to 33 MB and only runs when you tap the button. You can cancel while the test is running.
+
+A successful test applies a resolution, frame rate and bitrate with room for network overhead. For example, 900 Mbps yields 1080p60 at up to 200 Mbps, and 5 Mbps yields 540p30 at 3 Mbps. The test turns off **Auto bitrate** so a value learned on Wi-Fi does not replace the recommendation. Your chosen HDR, codec, MetalFX, Frame Generation and network options are preserved. If the test fails or the measured speed is too low for a recommendation, your video settings stay as they were.
+
+The route to your PS5 can have different capacity and depends on the console's upload link too. Use **Optimise connection** to check the quality of an active stream to the console.
+
 ## Optimise connection
 
 Stream menu › Connection › Optimise connection. It only runs when you ask.
@@ -73,6 +81,10 @@ Automatic latency is a live client-side policy, not adaptive bitrate or a change
 
 The client restores the compatible UPnP/adaptive STUN first, STUN-only forced guessing second order instead of attempting three complete PSN negotiations. Fast PSN reconnect retains the 0.8-second initial settings delay and allows one fresh retry for initial CTRL errors 7/8. Established PSN stream drops are limited to one automatic retry; settings retries are bounded. Native protocol timeouts and registration are unchanged. Connecting/reconnecting overlays show elapsed time and latest trace and allow copying logs, including up to three earlier automatic attempts. No measured first-connect speed or real-network success is guaranteed.
 
-## Build 26: actual forced-probe fallback
+## PSN candidate negotiation
 
-The Build 25 trace showed two CTRL negotiations with `increment=0, random=no` and zero probe sockets despite explicit forced guessing in the second attempt. Upstream only forces the random allocation path when the sampled external port differs from the local port in the zero-increment branch. The new recovery policy explicitly enters the existing random-probe path when requested, regardless of port preservation, while leaving the normal first attempt unchanged. Adds privacy-safe mapping/offer diagnostics, checks the offer send result, and removes the redundant synchronous diagnostic session-view GET after an acknowledged offer. Native loopback tests cover the regression; real NAT traversal still requires device validation. No video configuration or rendering changes.
+The STUN trace reports the measured allocation separately from the offer's probing policy. A preserved port can still enable the forced recovery strategy. The actual STUN mapping is kept alongside the guesses, and the main socket checks the peer's candidates. During recovery, each auxiliary socket sends a single normal-hop-limit probe to an advertised public IPv4 endpoint. This keeps probing traffic bounded and lets it cross more than two router hops.
+
+The client uses the PSN notifications and acknowledgements to advance session setup. It skips diagnostic session reads and retains the first RUDP or Takion datagram across the transition from UDP checks. Local candidate hints on Apple platforms come from active LAN interfaces. IPv4 offers can proceed even when there is no IPv6 socket or LAN hint. The upstream PSN offer path still uses IPv4.
+
+The transport needs a reachable UDP path between the app and console. Some combinations of NAT, IPv6-only access and UDP filtering cannot provide that path. The PSN controller does not require manual router configuration, a VPN or a public static IP. See the [investigation and Build 1–26 history](psn-investigation.md) for the Build 25 failure, findings from Chiaki-ng and the difference between loopback and device tests.

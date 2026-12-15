@@ -1,0 +1,184 @@
+diff --git a/src/remote/holepunch.c b/src/remote/holepunch.c
+index 65f0b1d..4d75cf8 100644
+--- a/src/remote/holepunch.c
++++ b/src/remote/holepunch.c
+@@ -455,7 +455,7 @@ static ChiakiErrorCode deleteSession(Session *session);
+ static void print_session_request(ChiakiLog *log, ConnectionRequest *req);
+ static void print_candidate(ChiakiLog *log, Candidate *candidate);
+ static ChiakiErrorCode receive_request_send_response_ps(Session *session, chiaki_socket_t *sock,
+-    Candidate *candidate, size_t timeout);
++    Candidate *candidate, bool drain_only);
+ static ChiakiErrorCode send_response_ps(Session *session, uint8_t *req, chiaki_socket_t *sock,
+     Candidate *candidate);
+ static ChiakiErrorCode send_responseto_ps(Session *session, uint8_t *req, chiaki_socket_t *sock,
+@@ -1442,6 +1442,7 @@ cleanup:
+ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole(Session* session, ChiakiHolepunchPortType port_type)
+ {
+     ChiakiErrorCode err;
++    chiaki_socket_t sock = CHIAKI_INVALID_SOCKET;
+     chiaki_mutex_lock(&session->state_mutex);
+     if (port_type == CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL
+         && !(session->state & SESSION_STATE_CUSTOMDATA1_RECEIVED))
+@@ -1548,7 +1549,6 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole(Session* sessi
+     PSN_TRACE(session->log, CHIAKI_LOG_INFO, "Connection offer acknowledged; starting UDP checks");
+ 
+     // Find candidate that we can use to connect to the console
+-    chiaki_socket_t sock = CHIAKI_INVALID_SOCKET;
+     for(size_t i = 0; i < console_req->num_candidates; i++)
+     {
+         print_candidate(session->log, &console_req->candidates[i]);
+@@ -1633,8 +1633,14 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole(Session* sessi
+         goto cleanup_msg;
+     }
+     chiaki_mutex_unlock(&session->stop_mutex);
+-    memcpy(session->ps_ip, selected_candidate.addr, sizeof(session->ps_ip));
++    // The console can send RUDP or Takion after its ACCEPT is acknowledged.
++    // Both directions are already checked. Drain queued probes and leave the
++    // first datagram of the next protocol on the socket.
++    err = receive_request_send_response_ps(session, &sock, &selected_candidate, true);
++    if(err != CHIAKI_ERR_SUCCESS)
++        goto cleanup_msg;
+ 
++    memcpy(session->ps_ip, selected_candidate.addr, sizeof(session->ps_ip));
+     chiaki_mutex_lock(&session->state_mutex);
+     if(port_type == CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL)
+     {
+@@ -1649,24 +1655,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole(Session* sessi
+         session->data_sock = sock;
+         CHIAKI_LOGV(session->log, "chiaki_holepunch_session_punch_holes: Data connection established.");
+     }
++    sock = CHIAKI_INVALID_SOCKET; // the session owns the connected socket
+     chiaki_mutex_unlock(&session->state_mutex);
+-
+-    chiaki_mutex_lock(&session->stop_mutex);
+-    if(session->main_should_stop)
+-    {
+-        session->main_should_stop = false;
+-        chiaki_mutex_unlock(&session->stop_mutex);
+-        CHIAKI_LOGI(session->log, "chiaki_holepunch_session_punch_holes: canceled");
+-        err = CHIAKI_ERR_CANCELED;
+-        goto cleanup_msg;
+-    }
+-    chiaki_mutex_unlock(&session->stop_mutex);
+-    ChiakiErrorCode pserr = receive_request_send_response_ps(session, &sock, &selected_candidate, WAIT_RESPONSE_TIMEOUT_SEC);
+-    if(!(pserr == CHIAKI_ERR_SUCCESS || pserr == CHIAKI_ERR_TIMEOUT))
+-    {
+-        CHIAKI_LOGE(session->log, "Sending extra request to ps failed");
+-        err = pserr;
+-    }
+     log_session_state(session);
+ 
+ cleanup_msg:
+@@ -1674,6 +1664,8 @@ cleanup_msg:
+     session_message_free(msg);
+     chiaki_mutex_unlock(&session->notif_mutex);
+ cleanup:
++    if(!CHIAKI_SOCKET_IS_INVALID(sock))
++        CHIAKI_SOCKET_CLOSE(sock);
+     if(err != CHIAKI_ERR_SUCCESS)
+     {
+         if(!CHIAKI_SOCKET_IS_INVALID(session->ipv4_sock))
+@@ -4332,7 +4324,7 @@ static ChiakiErrorCode check_candidates(
+ 
+     if (responded_socket != selected_sock || responded_candidate != selected_candidate)
+     {
+-        err = receive_request_send_response_ps(session, &selected_sock, selected_candidate, WAIT_RESPONSE_TIMEOUT_SEC);
++        err = receive_request_send_response_ps(session, &selected_sock, selected_candidate, false);
+         if (err != CHIAKI_ERR_SUCCESS)
+             goto cleanup_sockets;
+     }
+@@ -4569,52 +4561,66 @@ static ChiakiErrorCode send_responseto_ps(Session *session, uint8_t *req, chiaki
+  * @param session Pointer to session instance
+  * @param[in] sock Pointer to a socket to use to send the response
+  * @param[in] candidate Pointer to the candidate to send the response to
+- * @param[in] timeout Amount of time to wait for next request
++ * @param[in] drain_only After ACCEPT, service queued probes and leave other datagrams untouched
+  * @return CHIAKI_ERR_SUCCESS on success or an error code on failure
+  */
+-static ChiakiErrorCode receive_request_send_response_ps(Session *session, chiaki_socket_t *sock, Candidate *candidate, size_t timeout)
++static ChiakiErrorCode receive_request_send_response_ps(Session *session, chiaki_socket_t *sock, Candidate *candidate, bool drain_only)
+ {
+-    CHIAKI_SSIZET_TYPE len = 0;
+-    uint8_t req[88] = {0};
+-    ChiakiErrorCode err = CHIAKI_ERR_SUCCESS;
+-    bool received = false;
+-    // Wait for followup request from responsive candidate
+-    while (true)
++    uint8_t req[89]; // One extra byte distinguishes an oversized packet from an 88-byte probe.
++    uint64_t deadline = chiaki_time_now_monotonic_ms() + WAIT_RESPONSE_TIMEOUT_SEC * 1000;
++    for(;;)
+     {
+-        err = chiaki_stop_pipe_select_single(&session->select_pipe, *sock, false, timeout * 1000);
+-        if(err == CHIAKI_ERR_TIMEOUT && received)
++        uint64_t now = chiaki_time_now_monotonic_ms();
++        if(now >= deadline)
++            return drain_only ? CHIAKI_ERR_SUCCESS : CHIAKI_ERR_TIMEOUT;
++        ChiakiErrorCode err = chiaki_stop_pipe_select_single(&session->select_pipe, *sock, false, drain_only ? 0 : deadline - now);
++        if(err == CHIAKI_ERR_TIMEOUT && drain_only)
+             return CHIAKI_ERR_SUCCESS;
+         if(err != CHIAKI_ERR_SUCCESS)
+             return err;
+ 
+-        len = recv(*sock, (CHIAKI_SOCKET_BUF_TYPE) req, sizeof(req), 0);
+-        if (len < 0)
++        CHIAKI_SSIZET_TYPE len = recv(*sock, (CHIAKI_SOCKET_BUF_TYPE)req, sizeof(req), drain_only ? MSG_PEEK : 0);
++        if(len < 0)
+         {
+-            CHIAKI_LOGE(session->log, "check_candidates: Receiving response from %s:%d failed with error: " CHIAKI_SOCKET_ERROR_FMT, candidate->addr, candidate->port, CHIAKI_SOCKET_ERROR_VALUE);
+-            continue;
+-        }
+-        if (len != sizeof(req))
+-        {
+-            CHIAKI_LOGE(session->log, "check_candidates: Received request of unexpected size %zd from %s:%d", len, candidate->addr, candidate->port);
++#ifdef _WIN32
++            int socket_error = WSAGetLastError();
++            if(socket_error == WSAECONNREFUSED || socket_error == WSAECONNRESET ||
++                    socket_error == WSAEINTR || socket_error == WSAEWOULDBLOCK)
++                continue;
++            if(socket_error == WSAEMSGSIZE)
++            {
++                if(drain_only)
++                    return CHIAKI_ERR_SUCCESS;
++                continue;
++            }
++#else
++            if(errno == ECONNREFUSED || errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
++                continue;
++#endif
++            CHIAKI_LOGE(session->log, "Receiving follow-up from %s:%d failed: " CHIAKI_SOCKET_ERROR_FMT,
++                    candidate->addr, candidate->port, CHIAKI_SOCKET_ERROR_VALUE);
+             return CHIAKI_ERR_NETWORK;
+         }
+-        uint32_t msg_type = ntohl(*(uint32_t*)(req));
+-        if(msg_type == MSG_TYPE_RESP)
++
++        uint32_t msg_type = len == 88 ? ntohl(*(chiaki_unaligned_uint32_t *)req) : 0;
++        if(msg_type != MSG_TYPE_REQ && msg_type != MSG_TYPE_RESP)
+         {
+-            CHIAKI_LOGI(session->log, "Received an extra response, ignoring....");
++            if(drain_only)
++                return CHIAKI_ERR_SUCCESS;
+             continue;
+         }
+-        else if(msg_type != MSG_TYPE_REQ)
++        if(drain_only)
+         {
+-            CHIAKI_LOGE(session->log, "check_candidates: Received response of unexpected type %"PRIu32" from %s:%d", msg_type, candidate->addr, candidate->port);
+-            chiaki_log_hexdump(session->log, CHIAKI_LOG_ERROR, req, 88);
+-            err = CHIAKI_ERR_UNKNOWN;
+-            return err;
++            // This is the only reader until the socket is handed to RUDP/Takion.
++            len = recv(*sock, (CHIAKI_SOCKET_BUF_TYPE)req, sizeof(req), 0);
++            if(len != 88)
++                continue;
+         }
+-        received = true;
++        if(msg_type == MSG_TYPE_RESP)
++            continue;
+ 
+         err = send_response_ps(session, req, sock, candidate);
+-        if(err != CHIAKI_ERR_SUCCESS)
++        if(err != CHIAKI_ERR_SUCCESS || !drain_only)
+             return err;
+     }
+ }

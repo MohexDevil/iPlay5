@@ -15,5 +15,6 @@ Everything iPlay5 does, grouped by topic. The [main README](https://github.com/r
 | [Help and troubleshooting](troubleshooting.md)              | Share diagnostics, frame capture, known limitations                                                                                       |
 | [Licences and source code](licensing.md)                    | What the AGPL means for you, Settings › About, getting the source for a version, bundled components                                       |
 | [Privacy policy](privacy.md)                                | What iPlay5 keeps on your device, who it talks to, permissions and diagnostics                                                            |
+| [Investigação do Remote Play pela PSN](psn-investigation.md) | Transporte PSN, histórico das builds, comparação com Chiaki-ng e limites da validação                                                   |
 
 Settings paths in these guides look like **Settings › Display**. Open Settings from the gear on the console list, or during a stream from the top-right corner or by holding **Select + Start**. Most settings are also in the stream menu, so you can change them while you play.
