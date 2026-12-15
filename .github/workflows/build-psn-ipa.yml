@@ -14,8 +14,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native-tests:
+    if: github.ref == 'refs/heads/psn-remote-play'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Compute native test cache key
+        id: test-key
+        run: |
+          set -euo pipefail
+          key=$( {
+            git ls-tree -r HEAD vendor/chiaki-ng vendor/mbedtls ChiakiKit scripts/test-psn-native.sh
+            cat /etc/os-release
+            uname -m
+            cc --version
+          } | sha256sum | cut -d' ' -f1 )
+          echo "key=psn-native-tests-linux-v1-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore native test result
+        id: test-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/psn-native-tests-passed
+          key: ${{ steps.test-key.outputs.key }}
+
+      - name: Fetch host test sources and dependencies
+        if: steps.test-cache.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --depth 1 vendor/chiaki-ng vendor/mbedtls
+          git -C vendor/mbedtls submodule update --init --depth 1 framework
+          git -C vendor/chiaki-ng submodule update --init --depth 1 \
+            third-party/nanopb third-party/gf-complete third-party/jerasure
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libcurl4-openssl-dev libevent-dev libjson-c-dev libminiupnpc-dev libssl-dev
+
+      - name: Test PSN session start, registration, UDP discovery and media negotiation
+        if: steps.test-cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/test-psn-native.sh
+          touch "$RUNNER_TEMP/psn-native-tests-passed"
+
+      - name: Save successful native test result
+        if: steps.test-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/psn-native-tests-passed
+          key: ${{ steps.test-key.outputs.key }}
+
   build:
     if: github.ref == 'refs/heads/psn-remote-play'
+    needs: native-tests
     # Compile the arm64 iOS slice on the Intel pool. The previous hosted arm64 job never acquired a runner.
     runs-on: macos-26-intel
 
@@ -67,37 +119,27 @@ jobs:
           git -C vendor/chiaki-ng submodule update --init --depth 1 \
             third-party/nanopb third-party/gf-complete third-party/jerasure third-party/curl
 
-      - name: Install build tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
+      - name: Install verified XcodeGen release
         run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$archive"
+          printf '%s  %s\n' '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b' "$archive" | shasum -a 256 -c
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare the Metal compiler
+        run: |
           if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
             xcodebuild -downloadComponent MetalToolchain
           fi
 
-      - name: Install native test and build tools
-        if: steps.native-cache.outputs.cache-hit != 'true'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: |
-          missing=()
-          for package in openssl@3 json-c curl libevent miniupnpc; do
-            brew list --versions "$package" >/dev/null || missing+=("$package")
-          done
-          command -v cmake >/dev/null || missing+=(cmake)
-          command -v ninja >/dev/null || missing+=(ninja)
-          if [ "${#missing[@]}" -gt 0 ]; then
-            brew install "${missing[@]}"
-          fi
-
-      - name: Test PSN session start, registration, UDP discovery and media negotiation
+      - name: Verify the runner build tools
         if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
-          JSON_C_ROOT="$(brew --prefix json-c)" OPENSSL_ROOT="$(brew --prefix openssl@3)" \
-          CURL_ROOT="$(brew --prefix curl)" LIBEVENT_ROOT="$(brew --prefix libevent)" \
-          MINIUPNPC_ROOT="$(brew --prefix miniupnpc)" scripts/test-psn-native.sh
+          cmake --version
+          ninja --version
 
       - name: Build PSN ChiakiKit
         if: steps.native-cache.outputs.cache-hit != 'true'

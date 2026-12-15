@@ -16,8 +16,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Install build tools
-        run: brew install cmake ninja
+      - name: Verify the runner build tools
+        run: |
+          cmake --version
+          ninja --version
       - name: Compile device transport
         env:
           SLICES: ios
