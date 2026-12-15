@@ -38,7 +38,7 @@ title: PS5 Remote Play for iPhone and iPad
   </a>
   <a class="feature-card" href="{{ '/connection.html' | relative_url }}">
     <span class="feature-title">A connection that looks after itself</span>
-    <p>Auto bitrate, one-tap Optimise connection, network smoothing and automatic reconnecting.</p>
+    <p>Test download speed and apply video settings in one tap. Check the connection to your console during play.</p>
   </a>
   <a class="feature-card" href="{{ '/audio.html' | relative_url }}">
     <span class="feature-title">Microphone</span>
@@ -46,13 +46,15 @@ title: PS5 Remote Play for iPhone and iPad
   </a>
   <a class="feature-card" href="{{ '/consoles-and-setup.html#playing-away-from-home' | relative_url }}">
     <span class="feature-title">Play away from home</span>
-    <p>Connect over the internet with a remote address and port forwarding.</p>
+    <p>Connect through PSN without manual port forwarding on networks that allow a direct UDP path.</p>
   </a>
   <a class="feature-card" href="{{ '/iphone-duo.html' | relative_url }}">
     <span class="feature-title">Made for the iPhone Duo</span>
     <p>Streams on the inner screen, sets up on the outer one, and folding pauses the stream.</p>
   </a>
 </div>
+
+[PSN connection investigation and Build 1–26 history (Português)](psn-investigation.md)
 
 ## Recommended iPhone Duo setup
 

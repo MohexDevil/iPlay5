@@ -1,0 +1,144 @@
+--- a/src/remote/holepunch.c
++++ b/src/remote/holepunch.c
+@@ -3724,6 +3724,8 @@
+     int socks_count = 0;
+     int socks_capacity = 0;
+     chiaki_socket_t *socks = NULL;
++    bool *answered_paths = NULL;
++    const size_t stride = num_candidates + EXTRA_CANDIDATE_ADDRESSES;
+ 
+     size_t sent_requests = 0;
+     size_t wan_candidates = 0;
+@@ -3793,6 +3795,15 @@
+         goto cleanup_sockets;
+     }
+ 
++    // Reverse requests may arrive on several paths before any reply.
++    // Reserve rows 0 and 1 for the main IPv4 and IPv6 sockets.
++    answered_paths = calloc((size_t)socks_count + 2, stride * sizeof(*answered_paths));
++    if (!answered_paths)
++    {
++        err = CHIAKI_ERR_MEMORY;
++        goto cleanup_sockets;
++    }
++
+     // Wait for responses
+     uint8_t response_buf[89];
+ 
+@@ -3801,8 +3812,7 @@
+     uint16_t selected_mapped_port = 0;
+     bool received_response = false;
+     bool responded = false;
+-    chiaki_socket_t responded_socket = CHIAKI_INVALID_SOCKET;
+-    Candidate *responded_candidate = NULL;
++    bool selected_answered = false;
+     bool connecting = false;
+     int retry_counter = 0;
+ #if !defined(__SWITCH__) && !defined(__ANDROID__)
+@@ -4099,6 +4109,7 @@
+ 
+         Candidate *candidate = NULL;
+         chiaki_socket_t candidate_sock = ready_sock;
++        size_t socket_index = 0;
+         socklen_t recv_len = sizeof(struct sockaddr_in6);
+         if(candidate_sock == session->ipv4_sock)
+         {
+@@ -4106,6 +4117,7 @@
+         }
+         else if(candidate_sock == session->ipv6_sock)
+         {
++            socket_index = 1;
+             recv_len = sizeof(struct sockaddr_in6);
+         }
+         else if(session->offer_probe_sockets)
+@@ -4116,6 +4128,7 @@
+                 if(socks[j] != candidate_sock)
+                     continue;
+                 found = true;
++                socket_index = (size_t)j + 2;
+                 recv_len = sizeof(struct sockaddr_in);
+                 break;
+             }
+@@ -4177,7 +4190,7 @@
+         for (; i < num_candidates + extra_addresses_used; i++)
+         {
+             candidate = &candidates[i];
+-            if (lens[i] && strcmp(candidate->addr, recv_address_string) == 0 && candidate->port == recv_address_port)
++            if (lens[i] && stun_same_endpoint((const struct sockaddr *)&addrs[i], recv_address))
+             {
+                 existing_candidate = true;
+                 break;
+@@ -4226,14 +4239,13 @@
+             if (err != CHIAKI_ERR_SUCCESS)
+                 continue;
+             responded = true;
+-            responded_socket = candidate_sock;
+-            responded_candidate = candidate;
++            answered_paths[socket_index * stride + i] = true;
+             if((session->offer_probe_sockets || candidate->type == CANDIDATE_TYPE_DERIVED) && responses_received[i] == 0)
+             {
+                 if (sendto(candidate_sock, (CHIAKI_SOCKET_BUF_TYPE) request_buf[0], sizeof(request_buf[0]), 0, (struct sockaddr *)&addrs[i], lens[i]) < 0)
+                 {
+                     CHIAKI_LOGE(session->log, "check_candidates: Sending request failed for %s:%d with error: " CHIAKI_SOCKET_ERROR_FMT, candidate->addr, candidate->port, CHIAKI_SOCKET_ERROR_VALUE);
+-                    goto cleanup_sockets;
++                    // Another path or an outstanding request may still succeed.
+                 }
+             }
+             continue;
+@@ -4259,6 +4271,7 @@
+         {
+             selected_sock = candidate_sock;
+             selected_candidate = candidate;
++            selected_answered = answered_paths[socket_index * stride + i];
+             if (connect(selected_sock, (struct sockaddr *)&addrs[i], lens[i]) < 0)
+             {
+                 CHIAKI_LOGE(session->log, "check_candidates: Connecting socket failed for %s:%d with error " CHIAKI_SOCKET_ERROR_FMT, selected_candidate->addr, selected_candidate->port, CHIAKI_SOCKET_ERROR_VALUE);
+@@ -4322,7 +4335,7 @@
+         }
+     }
+ 
+-    if (responded_socket != selected_sock || responded_candidate != selected_candidate)
++    if (!selected_answered)
+     {
+         err = receive_request_send_response_ps(session, &selected_sock, selected_candidate, false);
+         if (err != CHIAKI_ERR_SUCCESS)
+@@ -4407,6 +4420,7 @@
+ #ifdef __SWITCH__
+     free(pollfds);
+ #endif
++    free(answered_paths);
+     free(socks);
+     return CHIAKI_ERR_SUCCESS;
+ 
+@@ -4449,6 +4463,7 @@
+             }
+         }
+     }
++    free(answered_paths);
+     free(socks);
+     return err;
+ }
+@@ -5210,7 +5225,10 @@
+                 CHIAKI_LOGE(log, "Coudln't parse port field from candidate json.");
+                 goto invalid_schema;
+             }
+-            candidate.port = json_object_get_int(jobj);
++            int64_t port = json_object_get_int64(jobj);
++            if (port < 0 || port > UINT16_MAX)
++                goto invalid_schema;
++            candidate.port = (uint16_t)port;
+ 
+             json_object_object_get_ex(candidate_json, "mappedPort", &jobj);
+             if (jobj == NULL || !json_object_is_type(jobj, json_type_int))
+@@ -5218,7 +5236,10 @@
+                 CHIAKI_LOGE(log, "Coudln't parse mapped port field from candidate json.");
+                 goto invalid_schema;
+             }
+-            candidate.port_mapped = json_object_get_int(jobj);
++            int64_t port_mapped = json_object_get_int64(jobj);
++            if (port_mapped < 0 || port_mapped > UINT16_MAX)
++                goto invalid_schema;
++            candidate.port_mapped = (uint16_t)port_mapped;
+             memcpy(&msg->conn_request->candidates[i], &candidate, sizeof(Candidate));
+         }
+     }

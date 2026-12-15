@@ -182,7 +182,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
           test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:0' "$app/Info.plist")" = 1
           test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:1' "$app/Info.plist")" = 2
-          xcrun lipo -verify_arch arm64 "$app/iPlay5"
+          xcrun lipo "$app/iPlay5" -verify_arch arm64
           xcrun nm -U "$app/iPlay5" > "$ipa_check/symbols.txt"
           grep -E ' _ck_session_create_psn$' "$ipa_check/symbols.txt"
           grep -E ' _chiaki_holepunch_session_punch_hole$' "$ipa_check/symbols.txt"

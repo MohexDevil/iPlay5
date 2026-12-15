@@ -2,7 +2,7 @@
 
 # iPlay5: PS5 Remote Play for iPhone and iPad
 
-iPlay5 is a free, open-source PS5 Remote Play app for iPhone and iPad. Stream your PlayStation 5 over your local network (or from away with port forwarding) with DualSense haptics and adaptive triggers, gyro aiming, HDR and up to 1080p60. It's built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)'s core, tuned for the iPhone Duo's near-square inner screen, and works on any iPhone or iPad running iOS 17 or later. Install it by sideloading with AltStore, SideStore or Sideloadly.
+iPlay5 is a free, open-source PS5 Remote Play app for iPhone and iPad. Stream your PlayStation 5 over your local network or remotely through PSN with DualSense haptics and adaptive triggers, gyro aiming, HDR and up to 1080p60. It's built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)'s core, tuned for the iPhone Duo's near-square inner screen, and works on any iPhone or iPad running iOS 17 or later. Install it by sideloading with AltStore, SideStore or Sideloadly.
 
 <p align="center"><img src="docs/images/iphone-duo-hero.webp" width="800" alt="A PS5 game streaming to the iPlay5 Remote Play app on the iPhone Duo with virtual controls visible"></p>
 
@@ -25,10 +25,10 @@ The highlights are below. The [feature guides](docs/README.md) cover everything 
 - **Gyro aiming:** turn the controller (or the phone) to aim with the right stick, even in games without gyro support, always or only while holding L2 or R1. [Controllers](docs/controllers.md#gyro-aiming)
 - **Controller Test:** a 3D DualSense that mirrors your controller live, with buttons to try rumble, haptics, trigger effects and lights. [Controllers](docs/controllers.md#controller-test)
 - **Virtual controls:** floating or fixed sticks, three sizes and adjustable opacity, shown only when you don't have a controller. The touchscreen works as the DualSense touchpad. [Touch and virtual controls](docs/touch-and-virtual-controls.md)
-- **A connection that looks after itself:** Auto bitrate learns what works for each console on each network, Optimise connection suggests settings in one tap, optional network smoothing rides out Wi-Fi stutter, and the stream reconnects after drops and quick app switches. [Connection](docs/connection.md)
+- **Test speed and optimise** measures your download speed and applies resolution, frame rate and bitrate in one tap before you play. During a stream, **Optimise connection** checks the actual path to your PS5. [Connection](docs/connection.md)
 - **Microphone:** game and party chat through the phone's mic, with a mute button on the stream. [Audio](docs/audio.md)
 - **Easy setup:** finds your PS5 automatically, links with PSN sign-in, wakes it from rest mode, and lets each console have its own settings. [Consoles and setup](docs/consoles-and-setup.md)
-- **Play away from home:** give a console a remote address and iPlay5 uses it when the console isn't on your local network. No PSN internet play needed, but your router has to forward the Remote Play ports. [Consoles and setup](docs/consoles-and-setup.md#playing-away-from-home)
+- **PSN Remote Play** negotiates a direct UDP path to your console without manual port forwarding. Some networks block this traffic. [Consoles and setup](docs/consoles-and-setup.md#playing-away-from-home)
 - **Made for the iPhone Duo:** streams on the inner screen, set up on the outer one, and folding pauses the stream. [iPhone Duo](docs/iphone-duo.md)
 - **Handy extras:** type into PS5 text boxes with the iPhone keyboard, battery and temperature in the stream menu, and screenshots saved to Files. [The stream screen](docs/stream-screen.md)
 
@@ -89,7 +89,7 @@ To build the same unsigned IPA the releases use, run `scripts/package-ipa.sh`, w
 
 | Path             | What                                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `ChiakiKit/`     | iOS CMake build of chiaki-ng's lib (mbedTLS, Opus, no PSN internet play), plus `ck_bridge`, a small C API for Swift |
+| `ChiakiKit/`     | iOS CMake build of chiaki-ng's lib (mbedTLS, Opus, PSN transport), plus `ck_bridge`, a small C API for Swift |
 | `App/Chiaki/`    | Console discovery (unicast subnet sweep, so no multicast entitlement), wake, registration and PSN sign-in           |
 | `App/Streaming/` | Session, VideoToolbox decoder, Metal renderer and shaders, audio, controller and touch input                        |
 | `App/Views/`     | SwiftUI screens                                                                                                     |

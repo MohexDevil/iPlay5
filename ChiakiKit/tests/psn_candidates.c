@@ -88,6 +88,19 @@ static void *run_peer(void *context)
     receive_datagram(peer->fd, reply, sizeof(reply), &sender);
     assert(reply[0] == 0x07 && sender.sin_port == chosen.sin_port);
 
+    if (peer->forced)
+    {
+        // Interleave a reverse probe on the primary before the console
+        // acknowledges the auxiliary socket. Only the latter completes.
+        receive_datagram(peer->fd, reply, sizeof(reply), &sender);
+        assert(reply[0] == 0x06 && sender.sin_port == chosen.sin_port);
+        struct sockaddr_in other = chosen;
+        other.sin_port = htons(peer->main_port);
+        send_datagram(peer->fd, request, sizeof(request), &other);
+        receive_datagram(peer->fd, reply, sizeof(reply), &sender);
+        assert(reply[0] == 0x07 && sender.sin_port == other.sin_port);
+    }
+
     chosen_request[0] = 0x07;
     uint8_t encoded_mapping[] = {1 ^ 0x12, 2 ^ 0x34, 3 ^ 0x56, 4 ^ 0x78,
         (MAPPED_PORT >> 8) ^ 0x12, (MAPPED_PORT & 0xff) ^ 0x34};
@@ -142,6 +155,7 @@ static void exercise(bool forced)
             == CHIAKI_ERR_SUCCESS);
     assert(pthread_join(thread, NULL) == 0);
     assert((peer.selected_port == peer.main_port) == !forced);
+    assert(negotiated.type == CANDIDATE_TYPE_STUN);
     assert(negotiated.port_mapped == MAPPED_PORT && strcmp(negotiated.addr_mapped, "1.2.3.4") == 0);
     struct sockaddr_in local;
     length = sizeof(local);

@@ -49,10 +49,13 @@ Offers the PS5 the newer stream protocol that recent official apps use. The cons
 
 ## Reconnecting
 
-- **When a working stream drops,** iPlay5 shows **Connection lost. Reconnecting…** and tries up to three times.
-- **When you change a setting that needs a new connection** (resolution, frame rate, bitrate, codec, HDR, network smoothing, Takion v20), it waits 5 seconds, because the PS5 needs time to let go of the old connection, then keeps retrying until it connects or you tap **Cancel**. Several quick changes reconnect once.
-- Reconnecting always uses the console's current address, even if it moved since you started.
-- If it can't reconnect, the **Disconnected** screen offers **Reconnect** and **Close**.
+- After a recoverable stream interruption, iPlay5 tries to reconnect once for a PSN console or up to three times for a direct connection.
+- Changing resolution, frame rate, bitrate, codec, HDR, network smoothing or Takion v20 requires a new stream. Several quick changes are grouped together. iPlay5 makes up to three attempts using the latest settings and the console's current address.
+- The connection screen shows elapsed time and the latest status. You can copy the log before a stream starts. If reconnection fails, the **Disconnected** screen offers **Reconnect** and **Close**.
+
+**Fast PSN reconnect** is on by default. After a settings change the delays are 0.8, 1.5 and 3 seconds. Turning it off changes each delay to 5 seconds. Leaving it on also allows one fresh session for an initial CTRL failure reported by an active session (codes 7 or 8). This retry does not apply to a failure before session creation completes.
+
+Both settings use the same PSN strategy order. The app starts with UPnP and adaptive STUN. On a qualifying CTRL timeout or unreachable host, it tries STUN with forced port guessing and skips UPnP.
 
 ## Switching apps
 
@@ -71,19 +74,13 @@ Network smoothing is available with every rendering profile, including Quality +
 
 Priority keeps all user-selected features and the same Native rendering and interpolation policy. When smoothing is enabled, the decoded-frame jitter buffer targets 0–1 frames rather than 0–2, and reduces depth after 3 calm seconds rather than 10. The native packet recovery buffer remains active and unchanged. With smoothing off, Native already avoids additional decoded-frame buffering; priority makes no extra latency claim. Severe jitter can reduce smoothness; no source bitrate, resolution or FPS is forced down. Takion negotiation and PSN transport are unchanged.
 
-## Fast PSN connection
+## Automatic latency
 
-Enabled by default, separately from video profiles. Adaptive STUN without local UPnP is tried first. On CTRL host-unreachable or timeout, the original UPnP/adaptive and STUN-only forced-guessing strategies are retained. This can avoid local discovery time on successful first attempts but can take longer when fallback is necessary. Protocol timeouts are unchanged. After settings changes the first retry delay is 0.8 seconds, then 1.5, 3 and 5 seconds, always respecting native session teardown. Disable Fast PSN connection for the original strategy order and five-second settings delay. Actual first-connection time depends on PSN, console response and NAT.
-
-Automatic latency is a live client-side policy, not adaptive bitrate or a change to PSN transport. It selects the appropriate renderer and smoothing target using observed packet loss, new lost frames, late packets, underruns and GPU load; the RTT statistic is measured during connection setup and is not treated as live jitter. It cannot guarantee low ping or unchanged motion smoothness on an overloaded link.
-
-## Final connection policy
-
-The client restores the compatible UPnP/adaptive STUN first, STUN-only forced guessing second order instead of attempting three complete PSN negotiations. Fast PSN reconnect retains the 0.8-second initial settings delay and allows one fresh retry for initial CTRL errors 7/8. Established PSN stream drops are limited to one automatic retry; settings retries are bounded. Native protocol timeouts and registration are unchanged. Connecting/reconnecting overlays show elapsed time and latest trace and allow copying logs, including up to three earlier automatic attempts. No measured first-connect speed or real-network success is guaranteed.
+Automatic latency adjusts the rendering profile and smoothing target using packet loss, new lost frames, late packets, underruns and GPU load. The app measures RTT during setup. It does not treat it as live jitter. The profile preserves the requested stream quality. Overloaded links and long distances can still cause spikes in latency.
 
 ## PSN candidate negotiation
 
-The STUN trace reports the measured allocation separately from the offer's probing policy. A preserved port can still enable the forced recovery strategy. The actual STUN mapping is kept alongside the guesses, and the main socket checks the peer's candidates. During recovery, each auxiliary socket sends a single normal-hop-limit probe to an advertised public IPv4 endpoint. This keeps probing traffic bounded and lets it cross more than two router hops.
+The STUN trace reports the measured allocation separately from the offer's probing policy. A preserved port can still enable the forced recovery strategy. The actual STUN mapping is kept alongside the guesses, and the main socket checks the peer's candidates. During recovery, each auxiliary socket sends one initial probe with the normal hop limit to an advertised public IPv4 endpoint. This keeps probing traffic bounded and lets it cross more than two router hops.
 
 The client uses the PSN notifications and acknowledgements to advance session setup. It skips diagnostic session reads and retains the first RUDP or Takion datagram across the transition from UDP checks. Local candidate hints on Apple platforms come from active LAN interfaces. IPv4 offers can proceed even when there is no IPv6 socket or LAN hint. The upstream PSN offer path still uses IPv4.
 
