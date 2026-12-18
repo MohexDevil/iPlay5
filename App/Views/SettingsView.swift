@@ -98,6 +98,7 @@ private extension StreamSettings {
 		return Self.summary([
 			displayMode.label,
 			upscaling.label,
+			aiDetail == .off ? nil : "AI detail \(aiDetail.label)",
 			hasHighRefresh ? (effectiveHighRefreshDisplay ? "120 Hz requested" : "60 Hz") : nil,
 			frameGeneration ? "Frame gen" : nil,
 			statsMode == .off ? nil : "\(statsMode.label) stats",
@@ -222,6 +223,14 @@ private struct DisplaySettingsPage: View {
 				if MetalRenderer.supportsMetalFX {
 					Text("Native is recommended: scale directly to visible screen pixels. Fit keeps the entire picture; Zoom to fill crops before upscaling. Manual 4K uses more GPU and battery. Both retain the low-latency policy.")
 				}
+			}
+
+			Section {
+				Picker("AI detail", selection: $settings.aiDetail) {
+					ForEach(AIDetailMode.allCases) { Text($0.label).tag($0) }
+				}
+			} footer: {
+				Text("An on-device model enhances fine detail using extra GPU power. Start with Balanced. Strong can make compression artifacts more visible.")
 			}
 
 			Section {

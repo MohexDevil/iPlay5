@@ -6,6 +6,7 @@ This policy covers iPlay5 however you installed it: from the App Store, TestFlig
 
 ## What stays on your device
 
+- **AI detail** processes frames on the GPU using weights included in the app. It makes no network requests and never uploads video for training.
 - **Consoles and settings:** your linked consoles, their addresses, Remote Play keys and your settings are saved only on your iPhone or iPad. Deleting the app removes them.
 - **Screenshots and frame captures:** saved to the app's folder in the Files app, and only when you take them.
 

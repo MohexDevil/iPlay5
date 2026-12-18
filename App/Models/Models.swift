@@ -279,6 +279,7 @@ struct StreamSettings: Codable, Equatable {
 	var hdr: Bool = false
 	var displayMode: DisplayMode = .fit
 	var upscaling: UpscalingMode = .metalFX
+	var aiDetail: AIDetailMode = .off
 	var latencyProfile: LatencyProfile = .qualityPriority
 	/// The session chooses a live profile without mutating saved picture settings.
 	var automaticLatency: Bool = true
@@ -422,6 +423,7 @@ struct StreamSettings: Codable, Equatable {
 		} else if let sharp = try? legacy.decodeIfPresent(Bool.self, forKey: .sharpUpscaling) {
 			upscaling = sharp ? .sharp : .bilinear
 		}
+		aiDetail = (try? c.decodeIfPresent(AIDetailMode.self, forKey: .aiDetail)) ?? d.aiDetail
 		if let mode = try? c.decodeIfPresent(StatsMode.self, forKey: .statsMode) {
 			statsMode = mode
 		} else if let show = try? legacy.decodeIfPresent(Bool.self, forKey: .showStats) {

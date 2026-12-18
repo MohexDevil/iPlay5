@@ -41,6 +41,14 @@ The FPS counter shows decoded PS5 frames → presented drawables; advanced stats
 
 Simple stream stats show **1080p → 4K FX** when the GPU has completed a 3840×2160 MetalFX pass. Advanced stats show the stream resolution, the MetalFX texture and the final output surface separately. **FX off** means the frame used the standard Metal renderer.
 
+## AI detail
+
+Open **Settings › Display › AI detail** before or during play. Start with **Balanced** for a soft picture. Choose **Strong** for a more pronounced effect, or **Off** (the default) when edges are already clear. Changing the setting takes effect without a reconnect. It is shared across consoles and survives the speed test.
+
+A small neural network in the Metal shader predicts a local correction to brightness detail. It runs on your phone or tablet for both real and generated frames. MetalFX Native and MetalFX 4K apply the correction before scaling. Sharp and Bilinear support it too. The setting preserves the selected HDR, frame generation, resolution, frame rate and bitrate. Detail already missing from the stream may stay missing.
+
+Both active levels use the same GPU work. Strong applies the entire bounded correction and Balanced uses 65%. Strong can accentuate compression artifacts. Compare the same moving scene with Off and Balanced. Advanced stats show the active AI detail level for the latest completed real frame. Check GPU time and display FPS, especially with 4K and Frame Generation enabled. [Training and synthetic test results](https://github.com/MohexDevil/iPlay5/blob/psn-remote-play/scripts/ai-detail/README.md)
+
 ## Frame generation
 
 Settings › Display › Frame generation, or the **FG** button in the bottom-right corner of the stream (tap the corner to reveal it, tap again to toggle). Off by default.

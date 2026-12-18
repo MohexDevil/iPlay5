@@ -780,6 +780,7 @@ final class StreamSession {
 	private func configureRenderer() {
 		renderer?.configure(
 			hdr: settings.hdr, displayMode: settings.displayMode, upscaling: settings.effectiveUpscaling,
+			aiDetail: settings.aiDetail,
 			frameGeneration: frameGenerationActive, fps: settings.fps,
 			frameCapture: settings.frameCapture,
 			smoothing: settings.effectiveNetworkSmoothing,

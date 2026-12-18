@@ -20,6 +20,7 @@ Not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation"
 The highlights are below. The [feature guides](docs/README.md) cover everything in detail, and the [changelog](CHANGELOG.md) lists what changed in each release.
 
 - **Sharp, low-latency picture:** hardware H.265/H.264 decoding drawn with Metal at the screen's native resolution, up to 1080p60 (the PS5's Remote Play limit) and up to 200 Mbps. HDR10, Fit or Zoom to fill, Sharp or MetalFX upscaling, and a 120 Hz screen on ProMotion iPhones. [Picture](docs/picture.md)
+- **AI detail** uses a small on-device neural network to improve softened edges before MetalFX upscaling. Switch between Off, Balanced and Strong during play. [Picture](docs/picture.md#ai-detail)
 - **Frame generation:** an in-between frame for each pair the PS5 sends, so 30 fps looks like 60 and 60 like 120, for half a frame of extra delay. [Picture](docs/picture.md#frame-generation)
 - **Full DualSense support:** touchpad, motion, haptics with the game's texture, adaptive triggers and the lightbar all follow the game. Xbox trigger motors play trigger effects, and controllers without motors get haptics on the phone instead. [Controllers](docs/controllers.md)
 - **Gyro aiming:** turn the controller (or the phone) to aim with the right stick, even in games without gyro support, always or only while holding L2 or R1. [Controllers](docs/controllers.md#gyro-aiming)

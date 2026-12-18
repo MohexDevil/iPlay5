@@ -18,14 +18,15 @@ private struct RenderUniforms {
 	var transferMode: Int32
 	var bicubic: Int32
 	var fullRange: Int32
+	var aiStrength: Float
 }
 
 /// Draws decoded YCbCr frames into a CAMetalLayer as soon as they arrive (or on a
 /// steady clock while network smoothing is holding frames back, see FramePacer).
 ///
 /// SDR uses an 8-bit BT.709 layer. HDR uses a 10-bit BT.2100 PQ layer with EDR
-/// enabled, so the PS5's PQ signal goes to the display untouched and iOS
-/// handles the tone mapping for the panel.
+/// enabled. Optional AI detail works in encoded luma before conversion.
+/// iOS handles the PQ tone mapping for the panel.
 final class MetalRenderer {
 	private var completedOutput: RenderedVideoOutput?
 	private var streamGeneration = 0
@@ -72,6 +73,7 @@ final class MetalRenderer {
 	private var hdrOutput = false
 	private var displayMode: DisplayMode = .fit
 	private var upscaling: UpscalingMode = .sharp
+	private var aiDetail: AIDetailMode = .off
 	private var paused = false
 	/// One real video frame retained for a native-pixel snapshot, without reading live drawables.
 	private struct ScreenshotFrame {
@@ -195,7 +197,8 @@ final class MetalRenderer {
 	}
 
 	func configure(
-		hdr: Bool, displayMode: DisplayMode, upscaling: UpscalingMode, frameGeneration: Bool, fps: Int, frameCapture: Bool,
+		hdr: Bool, displayMode: DisplayMode, upscaling: UpscalingMode, aiDetail: AIDetailMode,
+		frameGeneration: Bool, fps: Int, frameCapture: Bool,
 		smoothing: Bool, screenHz: Int, latencyProfile: LatencyProfile = .native
 	) {
 		let pacer = lock.withLock { () -> FramePacer? in
@@ -215,6 +218,7 @@ final class MetalRenderer {
 			self.hdrOutput = hdr
 			self.displayMode = displayMode
 			self.upscaling = upscaling
+			self.aiDetail = aiDetail
 			self.frameGeneration = frameGeneration
 			self.latencyProfile = latencyProfile
 			self.frameInterval = 1.0 / Double(max(fps, 1))
@@ -374,6 +378,7 @@ final class MetalRenderer {
 		let hdr = hdrOutput
 		let mode = displayMode
 		let upscaling = self.upscaling
+		let aiDetail = self.aiDetail
 		let streamGeneration = self.streamGeneration
 		let paused = self.paused
 		let frameGeneration = self.frameGeneration
@@ -487,7 +492,8 @@ final class MetalRenderer {
 			ndcScale: ndcScale, uvOrigin: uvOrigin, uvSize: uvSize,
 			lumaSize: SIMD2(videoW, videoH),
 			matrix: bt2020 ? 1 : 0, transferMode: transferMode,
-			bicubic: (upscaling != .bilinear && scale > 1.01) ? 1 : 0, fullRange: fullRange ? 1 : 0)
+			bicubic: (upscaling != .bilinear && scale > 1.01) ? 1 : 0, fullRange: fullRange ? 1 : 0,
+			aiStrength: aiDetail.strength)
 
 		// Native: scale just the picture, not the black bars, and crop after upscaling in zoom mode.
 		// 4K: upscale to fit 3840x2160, then scale that down onto the screen.
@@ -519,10 +525,10 @@ final class MetalRenderer {
 			let drawable = SIMD2(texture.width, texture.height)
 			if useMetalFX, drawMetalFX(luma: luma, chroma: chroma, uniforms: uniforms, size: scaledSize, inputSize: scalerInput,
 				cropInput: cropInput, downsample: to4K, to: texture, in: buffer) {
-				return RenderedVideoOutput(metalFX: scaledSize, drawable: drawable)
+				return RenderedVideoOutput(metalFX: scaledSize, drawable: drawable, aiDetail: aiDetail)
 			}
 			guard draw(luma: luma, chroma: chroma, uniforms: &uniforms, to: texture, in: buffer) else { return nil }
-			return RenderedVideoOutput(metalFX: nil, drawable: drawable)
+			return RenderedVideoOutput(metalFX: nil, drawable: drawable, aiDetail: aiDetail)
 		}
 
 		// Reserve the real picture first so optional interpolation cannot take

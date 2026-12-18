@@ -82,8 +82,16 @@ jobs:
 
       - name: Test rendered output and frame pacing
         run: |
-          swiftc App/Models/RenderedVideoOutput.swift Tests/RenderedVideoOutput/main.swift -o "$RUNNER_TEMP/render-tests"
+          swiftc App/Models/{AIDetailMode,RenderedVideoOutput}.swift Tests/RenderedVideoOutput/main.swift -o "$RUNNER_TEMP/render-tests"
           "$RUNNER_TEMP/render-tests"
+
+      - name: Test AI detail inference and settings migration
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror Tests/AIDetail/main.cpp -o "$RUNNER_TEMP/ai-detail-tests"
+          "$RUNNER_TEMP/ai-detail-tests"
+          MACOSX_DEPLOYMENT_TARGET=14.0 swiftc App/Models/{AppLog,AIDetailMode,Models,RenderedVideoOutput,InternetStreamProfile}.swift \
+            Tests/AIDetailMode/main.swift -o "$RUNNER_TEMP/ai-settings-tests"
+          "$RUNNER_TEMP/ai-settings-tests"
 
       - name: Test automatic bitrate selection
         run: |
@@ -198,6 +206,8 @@ jobs:
           grep -F 'Console start confirmed (member and registration data)' "$ipa_check/strings.txt"
           grep -F 'Stream landscape request declined' "$ipa_check/strings.txt"
           grep -F 'Prioritize AirPods audio quality' "$ipa_check/strings.txt"
+          test -s "$app/default.metallib"
+          grep -F 'An on-device model enhances fine detail' "$ipa_check/strings.txt"
           if grep -Fq 'Turn your phone sideways' "$ipa_check/strings.txt"; then exit 1; fi
           shasum -a 256 build/iPlay5.ipa
 

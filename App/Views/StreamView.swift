@@ -1197,6 +1197,7 @@ private struct StatsOverlay: View {
 		if let ms = stats.renderGPUMs { items.append(Item(label: "GPU", value: String(format: "%.1fms", ms))) }
 		addCounter(&items, "lost/fail", stats.lostFrames, stats.failedFrames, warnIfNonZero: true)
 		if let output = stats.renderedOutput {
+			if output.aiDetail != .off { items.append(Item(label: "AI detail", value: output.aiDetail.label)) }
 			items.append(Item(label: "MetalFX", value: output.metalFX.map { "\($0.x)×\($0.y)" } ?? "off"))
 			items.append(Item(label: "output", value: "\(output.drawable.x)×\(output.drawable.y)"))
 		}

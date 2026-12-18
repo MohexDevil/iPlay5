@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+#include "AIDetail.h"
 
 // Must match RenderUniforms in MetalRenderer.swift
 struct RenderUniforms {
@@ -11,6 +12,7 @@ struct RenderUniforms {
 	int transferMode;  // 0 = passthrough, 1 = SDR on PQ target, 2 = PQ on SDR target
 	int bicubic;       // Catmull-Rom luma upscaling
 	int fullRange;
+	float aiStrength;
 };
 
 struct VertexOut {
@@ -81,6 +83,20 @@ fragment float4 stream_fragment(VertexOut in [[stage_in]],
 	constexpr sampler s(filter::linear, address::clamp_to_edge);
 
 	float y = u.bicubic ? sample_catmull_rom(lumaTex, s, in.uv, u.lumaSize) : lumaTex.sample(s, in.uv).r;
+	// Fuse inference into Y' conversion for both real and generated frames.
+	// With MetalFX this runs on its input, before expansion to the target.
+	if (u.aiStrength > 0.0f) {
+		float2 dx = float2(1.0f / u.lumaSize.x, 0.0f);
+		float2 dy = float2(0.0f, 1.0f / u.lumaSize.y);
+		float center = u.bicubic ? lumaTex.sample(s, in.uv).r : y;
+		float correction = ai_detail_delta(
+			lumaTex.sample(s, in.uv - dx - dy).r, lumaTex.sample(s, in.uv - dy).r,
+			lumaTex.sample(s, in.uv + dx - dy).r, lumaTex.sample(s, in.uv - dx).r,
+			center, lumaTex.sample(s, in.uv + dx).r, lumaTex.sample(s, in.uv - dx + dy).r,
+			lumaTex.sample(s, in.uv + dy).r, lumaTex.sample(s, in.uv + dx + dy).r,
+			u.fullRange ? 1.0f : 219.0f / 255.0f, y);
+		y += u.aiStrength * correction;
+	}
 	float2 c = chromaTex.sample(s, in.uv).rg;
 
 	if (!u.fullRange) {

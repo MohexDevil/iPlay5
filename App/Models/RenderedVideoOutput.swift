@@ -2,6 +2,7 @@
 struct RenderedVideoOutput: Equatable {
 	let metalFX: SIMD2<Int>?
 	let drawable: SIMD2<Int>
+	var aiDetail: AIDetailMode = .off
 
 	func summary(sourceHeight: Int32, requestedMetalFX: Bool) -> String {
 		let source = sourceHeight > 0 ? "\(sourceHeight)p" : "–"
